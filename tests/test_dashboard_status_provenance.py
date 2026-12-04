@@ -13,9 +13,12 @@ import shlex
 import sys
 import types
 import unittest
+import pytest
 from typing import Any, Mapping
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
+
+pytestmark = pytest.mark.alpaca_optional
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 11, 8, 12, tzinfo=timezone.utc)
@@ -289,6 +292,35 @@ def run_entry_only(config):
         sources[base + 'ownership_boot_support_20261121.py'] += b'\n# changed'
         result = self.ops.execution_schedule(ROOT, scheduled_tasks=[task], now=NOW, source_reader=sources.__getitem__)
         self.assertEqual(result['status'], 'unknown')
+
+    def test_nested_executor_release_retains_pinned_schedule_contract(self):
+        task, sources = self.release()
+        base = '/home/test/jbravo-research-tools/TEST_RELEASE/'
+        task['command'] = task['command'].replace(base, base + 'executor/')
+        sources = {path.replace(base, base + 'executor/'): raw for path, raw in sources.items()}
+        self.assertIsNotNone(self.ops._scheduled_launcher(task))
+        result = self.ops.execution_schedule(ROOT, scheduled_tasks=[task], now=NOW, source_reader=sources.__getitem__)
+        self.assertEqual(result['status'], 'verified')
+        self.assertEqual((result['entry_start_local'], result['entry_end_local']), ('04:00', '04:01'))
+        self.assertEqual(result['submission_window_seconds'], 60)
+        self.assertIsNone(result['cancellation_deadline'])
+        self.assertIsNone(result['in_window'])
+        sources[base + 'executor/ownership_boot_support.py'] += b'\n# changed'
+        self.assertEqual(self.ops.execution_schedule(ROOT, scheduled_tasks=[task], now=NOW,
+            source_reader=sources.__getitem__)['status'], 'unknown')
+
+    def test_only_the_executor_role_subdirectory_is_recognized(self):
+        task, _ = self.release()
+        base = '/home/test/jbravo-research-tools/TEST_RELEASE/'
+        for role in ('monitor/', 'producer/', 'arbitrary/', 'executor/extra/', '../executor/', 'executor/../executor/'):
+            with self.subTest(role=role):
+                changed = dict(task, command=task['command'].replace(base, base + role))
+                self.assertIsNone(self.ops._scheduled_launcher(changed))
+        nested = dict(task, command=task['command'].replace(base, base + 'executor/'))
+        for suffix in (' --manual', ' ; true', ' && true'):
+            with self.subTest(suffix=suffix):
+                self.assertIsNone(self.ops._scheduled_launcher(dict(nested, command=nested['command'] + suffix)))
+        self.assertIsNone(self.ops._scheduled_launcher(dict(nested, enabled=False)))
 
     def test_schedule_current_session_and_dst_are_bound_not_guessed(self):
         task, sources = self.release()

@@ -6,6 +6,7 @@ This file is the single source of truth for assistant context in this repo.
 
 - Trading mode is paper-only. Production live trading is not supported in this repository.
 - PostgreSQL is the source of truth for pipeline and dashboard state.
+- December 4 dashboard executor recognition repair is [qualified and prepared for approval](reference/dashboard_executor_deployment_review_2026-12-04.md), not deployed. It recognizes PR #824's exact `executor/` launcher layout without changing entry hours. Hosted qualification: 115 passed, zero skips on alpaca-py 0.45.0; 209 protected files and all 51 task projections preserved. Keep the November 23 execution receipt stale and the December 4 guarded attempt's historical release attribution unverified. Hosted HEAD and all existing overlays stay preserved; no activation is authorized by preparation.
 - Canonical candidate reads come from DB views: `latest_screener_candidates` and `latest_top_candidates`.
 - CSV candidate files are non-authoritative and exist only for debug/parachute workflows.
 - Swing Research Department entry point: [strategy testing and handoff](how-to/strategy_testing.md).

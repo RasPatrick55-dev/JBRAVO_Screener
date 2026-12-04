@@ -238,7 +238,7 @@ def _scheduled_launcher(task):
         if len(tail) != 5 or tail[1:3] != ['-I', '-B'] or tail[-1] != '--scheduled':
             return None
         launcher = tail[3]
-        if not re.fullmatch(r'/home/[A-Za-z0-9_-]+/jbravo-research-tools/[A-Za-z0-9_-]+/executor_boot(?:_[0-9]{8})?\.py', launcher):
+        if not re.fullmatch(r'/home/[A-Za-z0-9_-]+/jbravo-research-tools/[A-Za-z0-9_-]+/(?:executor/)?executor_boot(?:_[0-9]{8})?\.py', launcher):
             return None
         if not re.fullmatch(r'/home/[A-Za-z0-9_-]+/\.virtualenvs/[A-Za-z0-9_-]+/bin/python(?:3(?:\.[0-9]+)?)?', tail[0]):
             return None
