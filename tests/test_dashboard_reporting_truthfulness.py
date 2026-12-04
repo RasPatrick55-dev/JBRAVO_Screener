@@ -744,10 +744,12 @@ def test_tasks_api_includes_actual_always_on_and_unknown_rows_without_commands()
     assert ns["api_pythonanywhere_tasks"]()["status"] == "unknown"
 
 
-def test_execute_log_selector_binds_guarded_wrapper_to_provider_attempt():
+@pytest.mark.parametrize('role', ('', 'executor/'))
+def test_execute_log_selector_binds_guarded_wrapper_to_provider_attempt(role):
     from dashboards.operational_status import scheduled_attempt
 
     task = scheduled_executor_fixture()
+    task['command'] = task['command'].replace('/FICTIONAL_RELEASE/', '/FICTIONAL_RELEASE/' + role)
     log = (
         "2030-01-02 07:55:01 Started task\n"
         '{"status":"SPLIT_EXECUTOR_LAUNCHER_REFUSED","reason":"executor_scheduled_start_outside_bound","orders_submitted":0}\n'
@@ -771,6 +773,7 @@ def test_execute_log_selector_binds_guarded_wrapper_to_provider_attempt():
     attempt = scheduled_attempt(result, now=NOW)
     assert attempt["task_id"] == 1234 and attempt["status"] == "GUARDED_NO_ENTRY"
     assert attempt["orders_submitted"] == 0
+    assert attempt['release_attribution'] == 'unverified_historical_attempt'
 
 
 @pytest.mark.parametrize(
