@@ -5,6 +5,8 @@ This repository uses a Diataxis-style documentation layout. Start from this page
 ## Canonical
 
 - Context for assistants and automation: `docs/AI_CONTEXT.md`
+- [December 4 dashboard executor display deployment review (qualified, awaiting approval)](reference/dashboard_executor_deployment_review_2026-12-04.md)
+- [December 4 frozen executor display proposal and qualification evidence](reference/dashboard_executor_deployment_review_2026-12-04.json)
 - Canonical ChatGPT/Agent context pack: `docs/CONTEXT_PACK.md`
 - Daily operator workflow: `docs/how-to/ops_runbook.md`
 - CLI flags and command help snapshots: `docs/reference/cli_reference.md`

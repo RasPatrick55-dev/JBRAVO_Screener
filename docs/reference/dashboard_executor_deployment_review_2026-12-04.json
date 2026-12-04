@@ -1,0 +1,2286 @@
+{
+  "all_51_tasks_before_after_equal": true,
+  "artifacts": {
+    "manifest.json": {
+      "bytes": 15710,
+      "sha256": "a26f8d41303477dcd86c3f042359a4bcbf7a8f3db86517c284f44c0802db050f"
+    },
+    "plan.json": {
+      "bytes": 59842,
+      "sha256": "e00c71019e656404fea3c735be0741e4ea6cc5649498112e9267b021bf4d238a"
+    },
+    "web_host_switch.py": {
+      "bytes": 8659,
+      "sha256": "53ef2f4ed9dddc7ecf98899c1c1c16ce27d264a9247971be1cdcb3c328b5b7de"
+    },
+    "wsgi.after.py": {
+      "bytes": 3839,
+      "sha256": "f06f4e34d88fd4635dd4ac108e4cbc0a7bf9670d8ea226f51ebb067c14869ebd"
+    }
+  },
+  "date": "2026-12-04",
+  "deployment_helper_source": "\"\"\"Frozen web-only WSGI switch. Never imports the app or invokes trading/runtime jobs.\"\"\"\nfrom datetime import datetime, timezone\nimport ast\nimport fcntl\nimport hashlib\nimport json\nimport os\nfrom pathlib import Path\nimport re\nimport stat\nimport sys\nimport tempfile\n\nPACKET = Path('/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261204_024')\nNATIVE = Path('/home/RasPatrick/jbravo_screener')\nWSGI = Path('/var/www/raspatrick_pythonanywhere_com_wsgi.py')\nPLAN_SHA256 = 'e00c71019e656404fea3c735be0741e4ea6cc5649498112e9267b021bf4d238a'\n\n\ndef need(value, code):\n    if not value:\n        raise ValueError(code)\n\n\ndef pin(raw):\n    return {'bytes': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()}\n\n\ndef ordinary(path, *, maximum=None):\n    need(not any(p.is_symlink() for p in (path, *path.parents)), 'REDIRECTED_PATH')\n    info = path.stat()\n    need(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid(), 'OWNED_ORDINARY_FILE_REQUIRED')\n    if maximum is not None:\n        need(info.st_size <= maximum, 'FILE_SIZE_BOUND')\n    return info\n\n\ndef read(path, expected):\n    ordinary(path, maximum=expected['bytes'])\n    raw = path.read_bytes()\n    need(pin(raw) == expected, 'EXACT_FILE_CHANGED')\n    return raw\n\n\ndef save(name, value):\n    with (PACKET / name).open('x', encoding='utf8') as handle:\n        json.dump(value, handle, sort_keys=True, indent=2)\n        handle.flush()\n        os.fsync(handle.fileno())\n\n\ndef identity(info):\n    return (info.st_dev, info.st_ino, info.st_uid, info.st_gid, info.st_mode,\n            info.st_size, info.st_mtime_ns, info.st_ctime_ns)\n\n\ndef verify_native(plan):\n    for name, expected in plan['preserved_absolute_files'].items():\n        need(name.startswith('/home/RasPatrick/') and '..' not in name.split('/'), 'NATIVE_PATH_SCOPE')\n        read(Path(name), expected)\n    need((NATIVE / '.git/HEAD').read_text().strip() == 'ref: refs/heads/' + plan['native_branch'], 'NATIVE_BRANCH_CHANGED')\n    need((NATIVE / '.git/refs/heads' / plan['native_branch']).read_text().strip() == plan['native_head'], 'NATIVE_HEAD_CHANGED')\n\n\ndef verify_packet(plan):\n    for name, expected in plan['package_files'].items():\n        need(name.startswith(('jbravo_web_dashboard/', 'frontend/dist/')) and '..' not in name.split('/'), 'PACKAGE_PATH_SCOPE')\n        raw = read(PACKET / name, expected)\n        if name.endswith('.py'):\n            ast.parse(raw, filename=name, feature_version=(3, 10))\n\n\ndef replace_wsgi(raw, expected_current):\n    \"\"\"Atomic single-entrypoint replacement; no locks used by the trading processes.\"\"\"\n    before = ordinary(WSGI, maximum=65536)\n    attributes = {n: os.getxattr(WSGI, n, follow_symlinks=False) for n in os.listxattr(WSGI, follow_symlinks=False)}\n    need(pin(WSGI.read_bytes()) == expected_current, 'WSGI_PREIMAGE_CHANGED')\n    fd, name = tempfile.mkstemp(prefix='.jbravo-web-', suffix='.tmp', dir=WSGI.parent)\n    temporary = Path(name)\n    try:\n        with os.fdopen(fd, 'wb') as handle:\n            handle.write(raw)\n            handle.flush()\n            os.fsync(handle.fileno())\n            need(os.fstat(handle.fileno()).st_uid == before.st_uid and\n                 os.fstat(handle.fileno()).st_gid == before.st_gid, 'TEMPORARY_OWNERSHIP_MISMATCH')\n            os.fchmod(handle.fileno(), stat.S_IMODE(before.st_mode))\n            for key, value in attributes.items():\n                os.setxattr(handle.fileno(), key, value)\n        need(identity(WSGI.stat()) == identity(before) and pin(WSGI.read_bytes()) == expected_current,\n             'WSGI_CONCURRENT_CHANGE')\n        os.replace(temporary, WSGI)\n        directory_fd = os.open(WSGI.parent, os.O_RDONLY)\n        try:\n            os.fsync(directory_fd)\n        finally:\n            os.close(directory_fd)\n        need(pin(WSGI.read_bytes()) == pin(raw), 'WSGI_REPLACE_READBACK_FAILED')\n        need({n: os.getxattr(WSGI, n, follow_symlinks=False) for n in os.listxattr(WSGI, follow_symlinks=False)} == attributes, 'WSGI_ATTRIBUTES_CHANGED')\n    finally:\n        if temporary.exists():\n            temporary.unlink()\n\n\ndef main():\n    need(sys.argv[1:] in [['--apply'], ['--rollback']], 'FIXED_MODE_REQUIRED')\n    mode = sys.argv[1][2:]\n    need(Path(__file__).resolve() == PACKET / 'web_host_switch.py', 'FIXED_HELPER_PATH')\n    need(sys.version_info >= (3, 10) and Path(sys.prefix) == Path('/home/RasPatrick/.virtualenvs/jbravo-env'), 'FIXED_VENV_REQUIRED')\n    raw = (PACKET / 'plan.json').read_bytes()\n    need(pin(raw)['sha256'] == PLAN_SHA256, 'FROZEN_PLAN_CHANGED')\n    plan = json.loads(raw)\n    approval = json.loads((PACKET / 'owner-approval.json').read_bytes())\n    need(approval == dict(plan_sha256=PLAN_SHA256, paper_only=True, postgresql_authoritative=True, authorized_web_only_switch=True), 'EXACT_OWNER_APPROVAL_REQUIRED')\n    need(plan['schema'] == 'jbravo.web-only-switch.v1' and plan['remote_root'] == str(PACKET) and\n         plan['wsgi_path'] == str(WSGI) and plan['static_mappings'] == [] and\n         plan['native_source_writes'] == plan['task_writes'] == plan['monitor_restarts'] == 0,\n         'WEB_ONLY_SCOPE_REQUIRED')\n    need(datetime.now(timezone.utc) < datetime.fromisoformat(plan['expires_at']), 'PLAN_EXPIRED')\n    need(not any(p.is_symlink() for p in (PACKET, *PACKET.parents)), 'PACKET_REDIRECTED')\n    need(PACKET.stat().st_uid == os.getuid(), 'PACKET_OWNERSHIP')\n    # This lock is release-local and is never acquired by the monitor or scheduler.\n    lockfd = os.open(PACKET / 'web-switch.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)\n    try:\n        fcntl.flock(lockfd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n        save(mode + '.claim.json', {'disposition': 'NEVER_REPLAY', 'plan_sha256': PLAN_SHA256,\n                                  'started_at': datetime.now(timezone.utc).isoformat()})\n        stage = 'PRECONDITIONS'\n        try:\n            verify_packet(plan)\n            verify_native(plan)\n            if mode == 'apply':\n                before = read(WSGI, plan['wsgi_before'])\n                after = read(PACKET / 'wsgi.after.py', plan['wsgi_after'])\n                ast.parse(after, feature_version=(3, 10))\n                need(not (PACKET / 'rollback.claim.json').exists(), 'ROLLBACK_ALREADY_USED')\n                with (PACKET / 'wsgi.before.py').open('xb') as backup:\n                    backup.write(before)\n                    backup.flush()\n                    os.fsync(backup.fileno())\n                stage = 'ENTRYPOINT_SWITCH'\n                replace_wsgi(after, plan['wsgi_before'])\n                status = 'WSGI_SWITCH_VERIFIED_RELOAD_REQUIRED'\n            else:\n                need(plan['bounded_rollback_allowed'] is True, 'ROLLBACK_SCOPE_NOT_APPROVED')\n                completion = json.loads((PACKET / 'apply.completion.json').read_bytes())\n                need(completion['status'] == 'WSGI_SWITCH_VERIFIED_RELOAD_REQUIRED' and\n                     completion['plan_sha256'] == PLAN_SHA256, 'VERIFIED_PRIOR_APPLY_REQUIRED')\n                before = read(PACKET / 'wsgi.before.py', plan['wsgi_before'])\n                stage = 'ENTRYPOINT_RESTORE'\n                replace_wsgi(before, plan['wsgi_after'])\n                status = 'WSGI_ROLLBACK_VERIFIED_RELOAD_REQUIRED'\n            verify_native(plan)\n            save(mode + '.completion.json', {'status': status, 'plan_sha256': PLAN_SHA256,\n                 'finished_at': datetime.now(timezone.utc).isoformat(), 'wsgi': pin(WSGI.read_bytes()),\n                 'verified_native_count': len(plan['preserved_absolute_files']),\n                 'verified_package_count': len(plan['package_files']),\n                 'native_bindings_sha256': pin(json.dumps(plan['preserved_absolute_files'], sort_keys=True, separators=(',', ':')).encode())['sha256'],\n                 'package_bindings_sha256': pin(json.dumps(plan['package_files'], sort_keys=True, separators=(',', ':')).encode())['sha256'],\n                 'native_head': plan['native_head'],\n                 'native_source_writes': 0, 'task_writes': 0, 'broker_operations': 0,\n                 'database_operations': 0, 'monitor_restarts': 0})\n        except Exception as error:\n            save(mode + '.failure.json', {'status': 'FAILED_OR_UNCERTAIN_NO_REPLAY', 'stage': stage,\n                 'error_type': type(error).__name__, 'plan_sha256': PLAN_SHA256,\n                 'error_code': str(error) if re.fullmatch('[A-Z][A-Z0-9_]{2,100}', str(error)) else 'UNCLASSIFIED',\n                 'errno': error.errno if isinstance(error, OSError) else None,\n                 'finished_at': datetime.now(timezone.utc).isoformat()})\n            raise SystemExit(1)\n    finally:\n        os.close(lockfd)\n\n\nif __name__ == '__main__':\n    main()\n",
+  "final_release_created": false,
+  "hosted_qualification": {
+    "application_writes": 0,
+    "broker_operations": 0,
+    "candidate_manifest": {
+      "bytes": 15710,
+      "sha256": "a26f8d41303477dcd86c3f042359a4bcbf7a8f3db86517c284f44c0802db050f"
+    },
+    "database_operations": 0,
+    "execute_task": {
+      "age_seconds": 985523.740435,
+      "duration_seconds": 1.453934,
+      "evidence_kind": "operational_diagnostic_artifacts",
+      "exit_reason": "NO_STRATEGY_BUY_SIGNALS",
+      "financial_readiness": "not_established_by_process_receipts",
+      "finished_utc": "2026-11-23T09:00:02.658974+00:00",
+      "last_execution_receipt": {
+        "age_seconds": 985523.740435,
+        "duration_seconds": 1.453934,
+        "evidence_kind": "operational_diagnostic_artifacts",
+        "exit_reason": "NO_STRATEGY_BUY_SIGNALS",
+        "financial_readiness": "not_established_by_process_receipts",
+        "finished_utc": "2026-11-23T09:00:02.658974+00:00",
+        "ok": true,
+        "process_health": "skipped",
+        "rc": 0,
+        "run_id": "d4579a13adf24936a2cb4680b05da489",
+        "source": "executor_receipt",
+        "stage_rcs": {},
+        "started_utc": "2026-11-23T09:00:01.205040+00:00",
+        "status": "STALE"
+      },
+      "last_scheduled_attempt": {
+        "duration_seconds": 8.0,
+        "evidence_kind": "operational_diagnostic_artifacts",
+        "financial_readiness": "not_established_by_process_receipts",
+        "finished_utc": "2026-12-04T07:55:14+00:00",
+        "ok": true,
+        "orders_submitted": 0,
+        "rc": 1,
+        "reason_code": "execution_pipeline_limit_price_required",
+        "release_attribution": "unverified_historical_attempt",
+        "source": "pythonanywhere_schedule_log",
+        "stage_rcs": {},
+        "started_utc": "2026-12-04T07:55:06+00:00",
+        "status": "GUARDED_NO_ENTRY",
+        "task_id": 1569544
+      },
+      "ok": true,
+      "process_health": "skipped",
+      "rc": 0,
+      "run_id": "d4579a13adf24936a2cb4680b05da489",
+      "source": "executor_receipt",
+      "stage_rcs": {},
+      "started_utc": "2026-11-23T09:00:01.205040+00:00",
+      "status": "STALE"
+    },
+    "finished_at": "2026-12-04T18:45:26.599153+00:00",
+    "fixture_user_xattr_supported": false,
+    "helper": {
+      "bytes": 8659,
+      "sha256": "53ef2f4ed9dddc7ecf98899c1c1c16ce27d264a9247971be1cdcb3c328b5b7de"
+    },
+    "network_operations": 0,
+    "paper_only": true,
+    "plan": {
+      "bytes": 59842,
+      "sha256": "e00c71019e656404fea3c735be0741e4ea6cc5649498112e9267b021bf4d238a"
+    },
+    "postgresql_authoritative": true,
+    "production_wsgi_switches": 0,
+    "protected_file_count": 209,
+    "python": "3.10.12",
+    "raw_logs_exported": false,
+    "schedule": {
+      "cancellation_deadline": null,
+      "cancellation_deadline_status": "unknown",
+      "cancellation_policy": "monitor_exchange_regular_close",
+      "command_sha256": "8e6d36807c5696d9e1c0e37404887bbeea8709f1ae1f1c1a4ab45d9b4bb0b1f6",
+      "entry_close_at": "2026-12-04T09:01:00+00:00",
+      "entry_end_local": "04:01",
+      "entry_open_at": "2026-12-04T09:00:00+00:00",
+      "entry_source_sha256": "15b3d67fdddcc2bf23ff27ad388219cc93d612577aedee31add6689143e25a4d",
+      "entry_start_local": "04:00",
+      "in_window": false,
+      "launcher_sha256": "65c955eff5627a33d2a9ccb2f37f30af96bc748634370de9c916db6ae24a677a",
+      "legacy_cancel_after_min": 35,
+      "legacy_cancel_after_min_is_deadline": false,
+      "lifecycle_owner": "MONITOR_POSITIONS",
+      "lifecycle_source_sha256": "5f13ac51a2a43ecce1afdf5fc040c9a4857035bdd2b16326a99ebf19bdb0d0a1",
+      "observed_at": "2026-12-04T18:45:26.180996+00:00",
+      "reason": null,
+      "session_date": "2026-12-04",
+      "session_status": "bound_primary_receipt",
+      "source": "provider_task_and_pinned_entry_contract",
+      "status": "verified",
+      "submission_window_seconds": 60,
+      "task_id": 1569544,
+      "timezone": "America/New_York"
+    },
+    "source_chain_files": 5,
+    "status": "HOSTED_DASHBOARD_EXECUTOR_RECOGNITION_QUALIFIED",
+    "switch_fixture": "atomic_switch_rollback_metadata_drift_and_symlink_pass",
+    "task_changes": 0,
+    "task_log_tail_max_bytes": 65536,
+    "test_rc": 0,
+    "test_summary": [
+      "...................................................................................................................                                                                                                                                                             [100%]",
+      "115 passed in 3.53s"
+    ],
+    "tests_passed": 115,
+    "tests_skipped": 0,
+    "versions": {
+      "PyYAML": "6.0.3",
+      "alpaca-py": "0.45.0",
+      "pandas": "2.3.0",
+      "pydantic": "2.12.5",
+      "pytest": "8.4.2"
+    },
+    "web_reloads": 0
+  },
+  "independent_native_receipt": {
+    "bytes": 92187,
+    "sha256": "b695b60f8f5ade9c6d333cf21e1a215cfc2953b096bbf54f67a80ab49b086017"
+  },
+  "limits": [
+    "No full Dash application import or credential loading in qualification.",
+    "Exact candidate leaf plus extracted unchanged selector/execute route exercised with actual source and receipts.",
+    "No next natural scheduled execution observed; no manual job authorized.",
+    "Historical scheduled-attempt release attribution remains unverified.",
+    "Host scratch filesystem does not support user xattr sentinel; empty available attributes tested.",
+    "WSGI switch and rollback tested only on private scratch files; production approval remains outstanding."
+  ],
+  "manifest": {
+    "baseline_manifest": {
+      "bytes": 17126,
+      "sha256": "2c5da36c100684983348c11957481bab1f91d9ddf497c1f15f204d2e9d12e942"
+    },
+    "byte_identical_runtime_files": 77,
+    "canonical_source": {
+      "dashboards/operational_status.py": {
+        "bytes": 22643,
+        "sha256": "f413b4c88e9e76b27c9a6e0acad7347a5ab7cde7816745e78c9e36944c90b237"
+      }
+    },
+    "canonical_source_commit": "94f8c33db16e39b005332659442836f598864bbd",
+    "changed_runtime_files": [
+      "jbravo_web_dashboard/operational_status.py"
+    ],
+    "database_writes": 0,
+    "existing_overlay_changes": 0,
+    "files": {
+      "frontend/dist/assets/brands/jbravo-icon-flat.svg": {
+        "bytes": 1375,
+        "sha256": "e97a9b5015031a9ff147d22bdc90145b2e04b4e48790a92c9aebcae21dce69c7"
+      },
+      "frontend/dist/assets/brands/jbravo-logo-flat.svg": {
+        "bytes": 4195,
+        "sha256": "61d63957f820c007e2bde78f376046750329e22db8084e3713cbda11934ff148"
+      },
+      "frontend/dist/assets/brands/jbravo-logo-glow.svg": {
+        "bytes": 4940,
+        "sha256": "7990e56c1fe448c42a2b9236c8c011a8fc5427509c38a75c5bfae87a597d07aa"
+      },
+      "frontend/dist/assets/brands/motion/bot-scan.svg": {
+        "bytes": 2068,
+        "sha256": "90334642452d5435b1550e659343314d6328296dc3f9783a95706e41d18c0f96"
+      },
+      "frontend/dist/assets/brands/motion/profit-glow.svg": {
+        "bytes": 1607,
+        "sha256": "a063ebc64022d407358b760f72dcca29d1650c0017cc4aef74a247e1a7e27115"
+      },
+      "frontend/dist/assets/brands/motion/pulse-bars.svg": {
+        "bytes": 2033,
+        "sha256": "ec027ad9bf1f6e96fd6c2c0cd95347db225c31875137a448a29565641ca3360d"
+      },
+      "frontend/dist/assets/company-logos/ALGT-1ca54621bea02d11aa241ce6c8c791fdcf8e569852d355ff77bcb1b7309d28d3.png": {
+        "bytes": 9995,
+        "sha256": "1ca54621bea02d11aa241ce6c8c791fdcf8e569852d355ff77bcb1b7309d28d3"
+      },
+      "frontend/dist/assets/company-logos/AMC-fd6b2608018277879728afb96e3339e472302d63c9da136ea6d2833f485ffdaa.png": {
+        "bytes": 6999,
+        "sha256": "fd6b2608018277879728afb96e3339e472302d63c9da136ea6d2833f485ffdaa"
+      },
+      "frontend/dist/assets/company-logos/APH-404b9a7289ab35a2e4a971222e405dc409609d358e60ed38ef6d3968ca45f3ce.png": {
+        "bytes": 7332,
+        "sha256": "404b9a7289ab35a2e4a971222e405dc409609d358e60ed38ef6d3968ca45f3ce"
+      },
+      "frontend/dist/assets/company-logos/AVT-056fe0ec51f5f7edbd8fa9f5780be739cf7a4d11c4d6d4afaf42b1b98353d95c.png": {
+        "bytes": 7824,
+        "sha256": "056fe0ec51f5f7edbd8fa9f5780be739cf7a4d11c4d6d4afaf42b1b98353d95c"
+      },
+      "frontend/dist/assets/company-logos/CRC-9096a9826d55a7b01dd8048994e7f54da85fbf4d113af433ff9d9286fc468b3f.png": {
+        "bytes": 12259,
+        "sha256": "9096a9826d55a7b01dd8048994e7f54da85fbf4d113af433ff9d9286fc468b3f"
+      },
+      "frontend/dist/assets/company-logos/CRM-a52083c817f4f6ea15adc50d72adb1e7fa22b70537ab1edca6a8d3020ed7bbfb.png": {
+        "bytes": 39389,
+        "sha256": "a52083c817f4f6ea15adc50d72adb1e7fa22b70537ab1edca6a8d3020ed7bbfb"
+      },
+      "frontend/dist/assets/company-logos/DT-eb7be15afd5d4911bd35c1fecae1e71d2c444174d78432a3f0c4accd9a981bb7.png": {
+        "bytes": 29891,
+        "sha256": "eb7be15afd5d4911bd35c1fecae1e71d2c444174d78432a3f0c4accd9a981bb7"
+      },
+      "frontend/dist/assets/company-logos/ELAN-4cf0d2747530759c572744a9b56cc94ac0e72b057c2f9c4c813b3a66395ce554.png": {
+        "bytes": 27261,
+        "sha256": "4cf0d2747530759c572744a9b56cc94ac0e72b057c2f9c4c813b3a66395ce554"
+      },
+      "frontend/dist/assets/company-logos/ENVA-8cd9608cdc9522a57a6f3cce6a382073e93801b24bac0385086907ebbe86aa7b.png": {
+        "bytes": 19670,
+        "sha256": "8cd9608cdc9522a57a6f3cce6a382073e93801b24bac0385086907ebbe86aa7b"
+      },
+      "frontend/dist/assets/company-logos/ETSY-cae807119ed34bd0e2efb6dd82b46b5ac8958496c7178ea9101e8b231eb3ba8e.png": {
+        "bytes": 27254,
+        "sha256": "cae807119ed34bd0e2efb6dd82b46b5ac8958496c7178ea9101e8b231eb3ba8e"
+      },
+      "frontend/dist/assets/company-logos/FULT-907394da5afeb2db8e75726764a6481b47e3f8e68d86b69c6d55713c22b20a90.png": {
+        "bytes": 18071,
+        "sha256": "907394da5afeb2db8e75726764a6481b47e3f8e68d86b69c6d55713c22b20a90"
+      },
+      "frontend/dist/assets/company-logos/GDS-f52ca54b6e2f17ee5d20addc64f91c83bc7af02c1eccb502c07d5ae7278547a3.png": {
+        "bytes": 37382,
+        "sha256": "f52ca54b6e2f17ee5d20addc64f91c83bc7af02c1eccb502c07d5ae7278547a3"
+      },
+      "frontend/dist/assets/company-logos/IESC-d12f911c71222d481ecc29c67e9f6a33218e142a01cd1a2f21fe85950b1a23fc.png": {
+        "bytes": 25627,
+        "sha256": "d12f911c71222d481ecc29c67e9f6a33218e142a01cd1a2f21fe85950b1a23fc"
+      },
+      "frontend/dist/assets/company-logos/MOD-e7b919bdafb2d726a912d6cce65b5ffd76f5995ac6a412badc7a3f9ce0b658f0.png": {
+        "bytes": 33362,
+        "sha256": "e7b919bdafb2d726a912d6cce65b5ffd76f5995ac6a412badc7a3f9ce0b658f0"
+      },
+      "frontend/dist/assets/company-logos/MUR-bd3beacb78f55619966a70e7f6b71a96ee9bc3de8bc145605a40fa6fa8fc1072.png": {
+        "bytes": 42289,
+        "sha256": "bd3beacb78f55619966a70e7f6b71a96ee9bc3de8bc145605a40fa6fa8fc1072"
+      },
+      "frontend/dist/assets/company-logos/PATH-1a6c93183093e0c1bd1ff73610a5c11f0c14e76a5f775cf95f1daabdbb7358eb.png": {
+        "bytes": 8641,
+        "sha256": "1a6c93183093e0c1bd1ff73610a5c11f0c14e76a5f775cf95f1daabdbb7358eb"
+      },
+      "frontend/dist/assets/company-logos/RTX-470e3dce785c53fa5137b35f0db7a37cfa4de4f7f82649f4510c4c0b46196d04.png": {
+        "bytes": 28318,
+        "sha256": "470e3dce785c53fa5137b35f0db7a37cfa4de4f7f82649f4510c4c0b46196d04"
+      },
+      "frontend/dist/assets/company-logos/RYTM-de835a7af00ba0204029c18f03729d7cb8812f1ca0dbf3b467cd2b0178dbd63d.png": {
+        "bytes": 8377,
+        "sha256": "de835a7af00ba0204029c18f03729d7cb8812f1ca0dbf3b467cd2b0178dbd63d"
+      },
+      "frontend/dist/assets/company-logos/SGI-53cb0cab94e5b325eeeb637fdac72196b642a4d28d0944c81efdca51a967d718.png": {
+        "bytes": 14697,
+        "sha256": "53cb0cab94e5b325eeeb637fdac72196b642a4d28d0944c81efdca51a967d718"
+      },
+      "frontend/dist/assets/company-logos/SHLS-656a717bf7f99ab2e99229e3ce07631f33c2c25e41566dc08e1287451e95c4d4.png": {
+        "bytes": 37348,
+        "sha256": "656a717bf7f99ab2e99229e3ce07631f33c2c25e41566dc08e1287451e95c4d4"
+      },
+      "frontend/dist/assets/company-logos/STRL-41a58ad82b28c910dd98ea49fd41c055b0d0c8a070ab4926888f358e5d1b97e8.png": {
+        "bytes": 5535,
+        "sha256": "41a58ad82b28c910dd98ea49fd41c055b0d0c8a070ab4926888f358e5d1b97e8"
+      },
+      "frontend/dist/assets/company-logos/WMG-9b74784937fa8ccd9c5faada82728463bb9198e734ab9f919a9364e4e824d469.png": {
+        "bytes": 19834,
+        "sha256": "9b74784937fa8ccd9c5faada82728463bb9198e734ab9f919a9364e4e824d469"
+      },
+      "frontend/dist/assets/company-logos/WULF-80ee003e1c97258c35ef41ea8591af186ef00dab82043471750478493f791f4a.png": {
+        "bytes": 36432,
+        "sha256": "80ee003e1c97258c35ef41ea8591af186ef00dab82043471750478493f791f4a"
+      },
+      "frontend/dist/assets/company-logos/YPF-fc718a66f3876949d97533b52c7341518d3b8f9c1dffdb0fffe4053bc81a8b1a.png": {
+        "bytes": 4361,
+        "sha256": "fc718a66f3876949d97533b52c7341518d3b8f9c1dffdb0fffe4053bc81a8b1a"
+      },
+      "frontend/dist/assets/index-BBdbWMVx.js": {
+        "bytes": 793345,
+        "sha256": "f245808ebfde11b1c344bff09b0d3ed118b228fc3cb89b6ab0caa52f031f4ef6"
+      },
+      "frontend/dist/assets/index-BCM4eP8Y.js": {
+        "bytes": 832096,
+        "sha256": "955b6cdb8fa54c854b3ea216091aff6b30952aa1b384d7f888109dbe110a1454"
+      },
+      "frontend/dist/assets/index-BJSnhvwY.css": {
+        "bytes": 65169,
+        "sha256": "0c2765e6daa2b159dee429ff091d820b3c63024d205089021673f69dc32ea3f0"
+      },
+      "frontend/dist/assets/index-BK0PjWF_.css": {
+        "bytes": 64586,
+        "sha256": "77bb248ad3d8968c763664a1ab4d3c61fa4015b97191549df4380bd9bfb9c8cb"
+      },
+      "frontend/dist/assets/index-BKHd19ML.js": {
+        "bytes": 836584,
+        "sha256": "c340e061ab672c2e1014eae581aad382efb012f834e72d37093447a6db59d5ef"
+      },
+      "frontend/dist/assets/index-B_9DaAqg.css": {
+        "bytes": 63996,
+        "sha256": "8b1f6e3bd67e2754d9d14c9ed50e2b37155dcb390ee91fe0f3f0dafbbb8fe392"
+      },
+      "frontend/dist/assets/index-C-EUkfHr.css": {
+        "bytes": 64812,
+        "sha256": "92b94c7b98bcf1171d5cac8dca6fbe236f9a2c70284bd23558258f720728a19e"
+      },
+      "frontend/dist/assets/index-C3QOJ1zF.js": {
+        "bytes": 837155,
+        "sha256": "a1ef9ae54cabd1210ce0692142bd1d3d2e6a7913d1fb6e888ce6c5f7cf8d2d68"
+      },
+      "frontend/dist/assets/index-CNB-KuAa.js": {
+        "bytes": 834430,
+        "sha256": "cb9dac16703b82bcfcb81217f0cde94d56e30bf207de6ad75c253fa7373b9beb"
+      },
+      "frontend/dist/assets/index-CNKRWn6W.js": {
+        "bytes": 817037,
+        "sha256": "fdd6f8d8f200e8a504dd384a2900cd0131627649390415288c017160e4534243"
+      },
+      "frontend/dist/assets/index-CP3qUaR3.js": {
+        "bytes": 789173,
+        "sha256": "74177f05f82d3e6666f61afed3154868296d92caea7110fcc39ef356119224df"
+      },
+      "frontend/dist/assets/index-CalpE0dk.js": {
+        "bytes": 793323,
+        "sha256": "a284b6adb1b222a52904f7c66149547d9abeccb67db02e039b8808c0bd2dfaaf"
+      },
+      "frontend/dist/assets/index-CsYmTAOn.js": {
+        "bytes": 832357,
+        "sha256": "f58b1547c2751a240aeec257d5cf464b4d327d1199a6fe824c7fdcf8f6da3ca5"
+      },
+      "frontend/dist/assets/index-Cxw-X77a.js": {
+        "bytes": 835777,
+        "sha256": "cb1c81b83a7ab458a0948998c66fcb1cfeebe8b737384a531f91aef493a3a291"
+      },
+      "frontend/dist/assets/index-D3GVYAIS.js": {
+        "bytes": 779119,
+        "sha256": "97701a928838172279a3b06d60e870f7dfebe98d9f23f66fc6270ca77e63fc53"
+      },
+      "frontend/dist/assets/index-D9XC0PTF.css": {
+        "bytes": 63865,
+        "sha256": "ff1f14c88b5352e83f80b87a808dfe89a1844f31a676f62597265211bd93eb28"
+      },
+      "frontend/dist/assets/index-DCNCx4Rx.css": {
+        "bytes": 65000,
+        "sha256": "7cfc2b05b4693720dfc07984109fc8aefc770bf833b316cf4663bdb4461525d2"
+      },
+      "frontend/dist/assets/index-DI3-UDXj.js": {
+        "bytes": 788280,
+        "sha256": "071deb8c51d383b94897993643961e65bea4319c0804e38e01df499c94829aa1"
+      },
+      "frontend/dist/assets/index-DMfurRhV.js": {
+        "bytes": 831099,
+        "sha256": "8f89d1098f8a27d5cb67ac1a6b3a06aef91d6da97c852557b0718bafcff65b9b"
+      },
+      "frontend/dist/assets/index-DPKw9XWn.js": {
+        "bytes": 792203,
+        "sha256": "d840f94ad4d9310bed758cb3297e73e9ba89cd7e4e96de66fd93811302ad2ebf"
+      },
+      "frontend/dist/assets/index-DeMkJDqk.js": {
+        "bytes": 778187,
+        "sha256": "8a2615b5c36132a1f330099172cd69446a560d8f97063c37216cf0a9003c1e1e"
+      },
+      "frontend/dist/assets/index-Dhh3l3fV.css": {
+        "bytes": 64423,
+        "sha256": "f8ba86eb7fe7e7a6decc44ccd3ce1c2bc01a6e91ce1aa35c9e6128a951f9816c"
+      },
+      "frontend/dist/assets/index-Dn91f-dZ.js": {
+        "bytes": 776254,
+        "sha256": "2e148e18b11b37e87e77e2d8c1843f60a24ba4ad9419e37c6e01581923ff75f2"
+      },
+      "frontend/dist/assets/index-Dr_D0Fdd.js": {
+        "bytes": 830288,
+        "sha256": "7c9e65b9b91281facb0864db74ec442b1bc170cfb97e1aba6c93f57bd527d65a"
+      },
+      "frontend/dist/assets/index-I1wqk75p.js": {
+        "bytes": 776188,
+        "sha256": "a363bcea90b03c16ad1d71f41b4dd311b5c4236332a0ef3d83c89e3d16aba53e"
+      },
+      "frontend/dist/assets/index-OpQ6hnUI.js": {
+        "bytes": 762386,
+        "sha256": "60541aa9a3d624322ee30252947398d6e78b4b96501424e7a62151ac7cdf1dd9"
+      },
+      "frontend/dist/assets/index-PUgO8LOb.js": {
+        "bytes": 789709,
+        "sha256": "a70c1a80cc422a0c0ebda208d837d973103b00ca3752d12474f14c5b0fce022b"
+      },
+      "frontend/dist/assets/index-U82A6X2i.js": {
+        "bytes": 816184,
+        "sha256": "478157832c32bb19ff78bffe50bafca455958f3c755f536059e73b5bd03ab4b4"
+      },
+      "frontend/dist/assets/index-Y1JZgE8l.css": {
+        "bytes": 64693,
+        "sha256": "947a80a42aeed21256f7bd8a80bb2d3cd985d745af3a337eea2f7ec8ffbe8cb1"
+      },
+      "frontend/dist/assets/index-_RzxgRpT.css": {
+        "bytes": 64062,
+        "sha256": "e8a3347a0e1703373d9db7061caae6d5563eed1b298e7ff503660a4dde9338ed"
+      },
+      "frontend/dist/assets/index-np50J583.js": {
+        "bytes": 834520,
+        "sha256": "be1c1ba7af104180e93da0ab0de063da12f39782e4edd463d16e7faa53f0b048"
+      },
+      "frontend/dist/assets/index-vKvknuER.js": {
+        "bytes": 814851,
+        "sha256": "cfbebcc99e7e1f67bf0c4798edb1bde50de7a52f0a867ce3af65841774e064c1"
+      },
+      "frontend/dist/images/placeholder-stock-logo.png": {
+        "bytes": 152,
+        "sha256": "4598cc3216929f2ffaf7935d20c5e03ae6ddeb3cfbc1fa835dd2ad27ade06e40"
+      },
+      "frontend/dist/index.html": {
+        "bytes": 504,
+        "sha256": "8dbe6f184971bf445da696e4fae9ed7e7599a7c4b0885d8ab9cae47d97f20bee"
+      },
+      "jbravo_web_dashboard/__init__.py": {
+        "bytes": 53,
+        "sha256": "d2c418d4cdc03c011be6aec3b4133e6c78b7f2635b0cde6c086d4ab457581400"
+      },
+      "jbravo_web_dashboard/combined_trade_gross.py": {
+        "bytes": 47338,
+        "sha256": "3abcae59f85b8f28365ce9c4eb67c85f8a5ad13bcb1dd077a5e0061732c0ab63"
+      },
+      "jbravo_web_dashboard/dashboard_app.py": {
+        "bytes": 494461,
+        "sha256": "f6ec117e334931d4b4cf4f8d32c6e6c0e8c649a96ef892ba807a3f099f74a559"
+      },
+      "jbravo_web_dashboard/data_io.py": {
+        "bytes": 26475,
+        "sha256": "3b28edaa67fd1c0bfeb3724ea77f2ff315ea476f2ffa1cde352510b887507dab"
+      },
+      "jbravo_web_dashboard/log_reporting.py": {
+        "bytes": 5649,
+        "sha256": "18981bf74ece19fee687ba9d29fb465e1413ff0ca2600fbc7d8f8e6b683bf909"
+      },
+      "jbravo_web_dashboard/ml_overview_api.py": {
+        "bytes": 44979,
+        "sha256": "653011adc0cfbc7c24d43e4542dbdd69ad1b25d4ee2c1515f4e3f776cbaeb044"
+      },
+      "jbravo_web_dashboard/operational_status.py": {
+        "bytes": 22697,
+        "sha256": "453f3de1fa7031637cb80d92bb095861448bba7113aa4dcd96ce8a08610eebd4"
+      },
+      "jbravo_web_dashboard/pythonanywhere_usage.py": {
+        "bytes": 14804,
+        "sha256": "521e1f858316e5613731d62631029edc8d959625ea68b9553436c2c3ec694a7e"
+      },
+      "jbravo_web_dashboard/reporting_periods.py": {
+        "bytes": 4584,
+        "sha256": "946b5e664419ffa2bb3797ab9b538190759ef308fa02c678284ed503eb6bde0b"
+      },
+      "jbravo_web_dashboard/screener_health.py": {
+        "bytes": 82533,
+        "sha256": "51171d7fa176af19cafd94b0caa6e65bb0f954e83c18b97e8946383125171c8d"
+      },
+      "jbravo_web_dashboard/storage_refresh.py": {
+        "bytes": 7618,
+        "sha256": "8ec4f8738432dbf92115de5ca13bc96b350b5fc9fd96f0a45af072690e40913a"
+      },
+      "jbravo_web_dashboard/strategy_dashboard.py": {
+        "bytes": 16547,
+        "sha256": "4151c0175be20d606b07d869fe2a20e6d97248afd2fa00eaedbda30305eef1d9"
+      },
+      "jbravo_web_dashboard/strategy_scorecard.py": {
+        "bytes": 37161,
+        "sha256": "0dcbd57018afee8d4ee7927405565cbc6af3a31a922593352c9f578ef743d5ee"
+      },
+      "jbravo_web_dashboard/strategy_trade_history.py": {
+        "bytes": 29720,
+        "sha256": "aa4b96f77de781a2c6d66a3474a9e279a835fee761e1715c61712d6f9e847860"
+      }
+    },
+    "hosted_branch": "release/step41-delivery-20260304",
+    "hosted_head": "3588af9a9f815f74dfd555b165f619df3fc0f22b",
+    "optional_definitive_regression_wsgi_rollback_and_reload": 1,
+    "package_changes": 0,
+    "paper_only": true,
+    "postgresql_authoritative": true,
+    "proposed_web_reloads": 1,
+    "proposed_wsgi_switches": 1,
+    "remote_root": "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261204_024",
+    "schema": "jbravo.dashboard-executor-recognition.v1",
+    "source_root": "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023",
+    "status": "PREPARED_NOT_DEPLOYED",
+    "task_changes": 0,
+    "trading_application_changes": 0,
+    "wsgi_after": {
+      "bytes": 3839,
+      "sha256": "f06f4e34d88fd4635dd4ac108e4cbc0a7bf9670d8ea226f51ebb067c14869ebd"
+    },
+    "wsgi_before": {
+      "bytes": 3839,
+      "sha256": "31a3bd23394f018fa12d1ff6aa1b6c290fd57d5b7a90431773ef5f8611fd51de"
+    }
+  },
+  "owner_approval_record_created": false,
+  "plan": {
+    "bounded_rollback_allowed": true,
+    "broker_operations": 0,
+    "database_operations": 0,
+    "expires_at": "2026-12-05T23:59:59+00:00",
+    "manifest_pin": {
+      "bytes": 15710,
+      "sha256": "a26f8d41303477dcd86c3f042359a4bcbf7a8f3db86517c284f44c0802db050f"
+    },
+    "monitor_restarts": 0,
+    "native_branch": "release/step41-delivery-20260304",
+    "native_head": "3588af9a9f815f74dfd555b165f619df3fc0f22b",
+    "native_source_writes": 0,
+    "owner_approval_required": true,
+    "package_files": {
+      "frontend/dist/assets/brands/jbravo-icon-flat.svg": {
+        "bytes": 1375,
+        "sha256": "e97a9b5015031a9ff147d22bdc90145b2e04b4e48790a92c9aebcae21dce69c7"
+      },
+      "frontend/dist/assets/brands/jbravo-logo-flat.svg": {
+        "bytes": 4195,
+        "sha256": "61d63957f820c007e2bde78f376046750329e22db8084e3713cbda11934ff148"
+      },
+      "frontend/dist/assets/brands/jbravo-logo-glow.svg": {
+        "bytes": 4940,
+        "sha256": "7990e56c1fe448c42a2b9236c8c011a8fc5427509c38a75c5bfae87a597d07aa"
+      },
+      "frontend/dist/assets/brands/motion/bot-scan.svg": {
+        "bytes": 2068,
+        "sha256": "90334642452d5435b1550e659343314d6328296dc3f9783a95706e41d18c0f96"
+      },
+      "frontend/dist/assets/brands/motion/profit-glow.svg": {
+        "bytes": 1607,
+        "sha256": "a063ebc64022d407358b760f72dcca29d1650c0017cc4aef74a247e1a7e27115"
+      },
+      "frontend/dist/assets/brands/motion/pulse-bars.svg": {
+        "bytes": 2033,
+        "sha256": "ec027ad9bf1f6e96fd6c2c0cd95347db225c31875137a448a29565641ca3360d"
+      },
+      "frontend/dist/assets/company-logos/ALGT-1ca54621bea02d11aa241ce6c8c791fdcf8e569852d355ff77bcb1b7309d28d3.png": {
+        "bytes": 9995,
+        "sha256": "1ca54621bea02d11aa241ce6c8c791fdcf8e569852d355ff77bcb1b7309d28d3"
+      },
+      "frontend/dist/assets/company-logos/AMC-fd6b2608018277879728afb96e3339e472302d63c9da136ea6d2833f485ffdaa.png": {
+        "bytes": 6999,
+        "sha256": "fd6b2608018277879728afb96e3339e472302d63c9da136ea6d2833f485ffdaa"
+      },
+      "frontend/dist/assets/company-logos/APH-404b9a7289ab35a2e4a971222e405dc409609d358e60ed38ef6d3968ca45f3ce.png": {
+        "bytes": 7332,
+        "sha256": "404b9a7289ab35a2e4a971222e405dc409609d358e60ed38ef6d3968ca45f3ce"
+      },
+      "frontend/dist/assets/company-logos/AVT-056fe0ec51f5f7edbd8fa9f5780be739cf7a4d11c4d6d4afaf42b1b98353d95c.png": {
+        "bytes": 7824,
+        "sha256": "056fe0ec51f5f7edbd8fa9f5780be739cf7a4d11c4d6d4afaf42b1b98353d95c"
+      },
+      "frontend/dist/assets/company-logos/CRC-9096a9826d55a7b01dd8048994e7f54da85fbf4d113af433ff9d9286fc468b3f.png": {
+        "bytes": 12259,
+        "sha256": "9096a9826d55a7b01dd8048994e7f54da85fbf4d113af433ff9d9286fc468b3f"
+      },
+      "frontend/dist/assets/company-logos/CRM-a52083c817f4f6ea15adc50d72adb1e7fa22b70537ab1edca6a8d3020ed7bbfb.png": {
+        "bytes": 39389,
+        "sha256": "a52083c817f4f6ea15adc50d72adb1e7fa22b70537ab1edca6a8d3020ed7bbfb"
+      },
+      "frontend/dist/assets/company-logos/DT-eb7be15afd5d4911bd35c1fecae1e71d2c444174d78432a3f0c4accd9a981bb7.png": {
+        "bytes": 29891,
+        "sha256": "eb7be15afd5d4911bd35c1fecae1e71d2c444174d78432a3f0c4accd9a981bb7"
+      },
+      "frontend/dist/assets/company-logos/ELAN-4cf0d2747530759c572744a9b56cc94ac0e72b057c2f9c4c813b3a66395ce554.png": {
+        "bytes": 27261,
+        "sha256": "4cf0d2747530759c572744a9b56cc94ac0e72b057c2f9c4c813b3a66395ce554"
+      },
+      "frontend/dist/assets/company-logos/ENVA-8cd9608cdc9522a57a6f3cce6a382073e93801b24bac0385086907ebbe86aa7b.png": {
+        "bytes": 19670,
+        "sha256": "8cd9608cdc9522a57a6f3cce6a382073e93801b24bac0385086907ebbe86aa7b"
+      },
+      "frontend/dist/assets/company-logos/ETSY-cae807119ed34bd0e2efb6dd82b46b5ac8958496c7178ea9101e8b231eb3ba8e.png": {
+        "bytes": 27254,
+        "sha256": "cae807119ed34bd0e2efb6dd82b46b5ac8958496c7178ea9101e8b231eb3ba8e"
+      },
+      "frontend/dist/assets/company-logos/FULT-907394da5afeb2db8e75726764a6481b47e3f8e68d86b69c6d55713c22b20a90.png": {
+        "bytes": 18071,
+        "sha256": "907394da5afeb2db8e75726764a6481b47e3f8e68d86b69c6d55713c22b20a90"
+      },
+      "frontend/dist/assets/company-logos/GDS-f52ca54b6e2f17ee5d20addc64f91c83bc7af02c1eccb502c07d5ae7278547a3.png": {
+        "bytes": 37382,
+        "sha256": "f52ca54b6e2f17ee5d20addc64f91c83bc7af02c1eccb502c07d5ae7278547a3"
+      },
+      "frontend/dist/assets/company-logos/IESC-d12f911c71222d481ecc29c67e9f6a33218e142a01cd1a2f21fe85950b1a23fc.png": {
+        "bytes": 25627,
+        "sha256": "d12f911c71222d481ecc29c67e9f6a33218e142a01cd1a2f21fe85950b1a23fc"
+      },
+      "frontend/dist/assets/company-logos/MOD-e7b919bdafb2d726a912d6cce65b5ffd76f5995ac6a412badc7a3f9ce0b658f0.png": {
+        "bytes": 33362,
+        "sha256": "e7b919bdafb2d726a912d6cce65b5ffd76f5995ac6a412badc7a3f9ce0b658f0"
+      },
+      "frontend/dist/assets/company-logos/MUR-bd3beacb78f55619966a70e7f6b71a96ee9bc3de8bc145605a40fa6fa8fc1072.png": {
+        "bytes": 42289,
+        "sha256": "bd3beacb78f55619966a70e7f6b71a96ee9bc3de8bc145605a40fa6fa8fc1072"
+      },
+      "frontend/dist/assets/company-logos/PATH-1a6c93183093e0c1bd1ff73610a5c11f0c14e76a5f775cf95f1daabdbb7358eb.png": {
+        "bytes": 8641,
+        "sha256": "1a6c93183093e0c1bd1ff73610a5c11f0c14e76a5f775cf95f1daabdbb7358eb"
+      },
+      "frontend/dist/assets/company-logos/RTX-470e3dce785c53fa5137b35f0db7a37cfa4de4f7f82649f4510c4c0b46196d04.png": {
+        "bytes": 28318,
+        "sha256": "470e3dce785c53fa5137b35f0db7a37cfa4de4f7f82649f4510c4c0b46196d04"
+      },
+      "frontend/dist/assets/company-logos/RYTM-de835a7af00ba0204029c18f03729d7cb8812f1ca0dbf3b467cd2b0178dbd63d.png": {
+        "bytes": 8377,
+        "sha256": "de835a7af00ba0204029c18f03729d7cb8812f1ca0dbf3b467cd2b0178dbd63d"
+      },
+      "frontend/dist/assets/company-logos/SGI-53cb0cab94e5b325eeeb637fdac72196b642a4d28d0944c81efdca51a967d718.png": {
+        "bytes": 14697,
+        "sha256": "53cb0cab94e5b325eeeb637fdac72196b642a4d28d0944c81efdca51a967d718"
+      },
+      "frontend/dist/assets/company-logos/SHLS-656a717bf7f99ab2e99229e3ce07631f33c2c25e41566dc08e1287451e95c4d4.png": {
+        "bytes": 37348,
+        "sha256": "656a717bf7f99ab2e99229e3ce07631f33c2c25e41566dc08e1287451e95c4d4"
+      },
+      "frontend/dist/assets/company-logos/STRL-41a58ad82b28c910dd98ea49fd41c055b0d0c8a070ab4926888f358e5d1b97e8.png": {
+        "bytes": 5535,
+        "sha256": "41a58ad82b28c910dd98ea49fd41c055b0d0c8a070ab4926888f358e5d1b97e8"
+      },
+      "frontend/dist/assets/company-logos/WMG-9b74784937fa8ccd9c5faada82728463bb9198e734ab9f919a9364e4e824d469.png": {
+        "bytes": 19834,
+        "sha256": "9b74784937fa8ccd9c5faada82728463bb9198e734ab9f919a9364e4e824d469"
+      },
+      "frontend/dist/assets/company-logos/WULF-80ee003e1c97258c35ef41ea8591af186ef00dab82043471750478493f791f4a.png": {
+        "bytes": 36432,
+        "sha256": "80ee003e1c97258c35ef41ea8591af186ef00dab82043471750478493f791f4a"
+      },
+      "frontend/dist/assets/company-logos/YPF-fc718a66f3876949d97533b52c7341518d3b8f9c1dffdb0fffe4053bc81a8b1a.png": {
+        "bytes": 4361,
+        "sha256": "fc718a66f3876949d97533b52c7341518d3b8f9c1dffdb0fffe4053bc81a8b1a"
+      },
+      "frontend/dist/assets/index-BBdbWMVx.js": {
+        "bytes": 793345,
+        "sha256": "f245808ebfde11b1c344bff09b0d3ed118b228fc3cb89b6ab0caa52f031f4ef6"
+      },
+      "frontend/dist/assets/index-BCM4eP8Y.js": {
+        "bytes": 832096,
+        "sha256": "955b6cdb8fa54c854b3ea216091aff6b30952aa1b384d7f888109dbe110a1454"
+      },
+      "frontend/dist/assets/index-BJSnhvwY.css": {
+        "bytes": 65169,
+        "sha256": "0c2765e6daa2b159dee429ff091d820b3c63024d205089021673f69dc32ea3f0"
+      },
+      "frontend/dist/assets/index-BK0PjWF_.css": {
+        "bytes": 64586,
+        "sha256": "77bb248ad3d8968c763664a1ab4d3c61fa4015b97191549df4380bd9bfb9c8cb"
+      },
+      "frontend/dist/assets/index-BKHd19ML.js": {
+        "bytes": 836584,
+        "sha256": "c340e061ab672c2e1014eae581aad382efb012f834e72d37093447a6db59d5ef"
+      },
+      "frontend/dist/assets/index-B_9DaAqg.css": {
+        "bytes": 63996,
+        "sha256": "8b1f6e3bd67e2754d9d14c9ed50e2b37155dcb390ee91fe0f3f0dafbbb8fe392"
+      },
+      "frontend/dist/assets/index-C-EUkfHr.css": {
+        "bytes": 64812,
+        "sha256": "92b94c7b98bcf1171d5cac8dca6fbe236f9a2c70284bd23558258f720728a19e"
+      },
+      "frontend/dist/assets/index-C3QOJ1zF.js": {
+        "bytes": 837155,
+        "sha256": "a1ef9ae54cabd1210ce0692142bd1d3d2e6a7913d1fb6e888ce6c5f7cf8d2d68"
+      },
+      "frontend/dist/assets/index-CNB-KuAa.js": {
+        "bytes": 834430,
+        "sha256": "cb9dac16703b82bcfcb81217f0cde94d56e30bf207de6ad75c253fa7373b9beb"
+      },
+      "frontend/dist/assets/index-CNKRWn6W.js": {
+        "bytes": 817037,
+        "sha256": "fdd6f8d8f200e8a504dd384a2900cd0131627649390415288c017160e4534243"
+      },
+      "frontend/dist/assets/index-CP3qUaR3.js": {
+        "bytes": 789173,
+        "sha256": "74177f05f82d3e6666f61afed3154868296d92caea7110fcc39ef356119224df"
+      },
+      "frontend/dist/assets/index-CalpE0dk.js": {
+        "bytes": 793323,
+        "sha256": "a284b6adb1b222a52904f7c66149547d9abeccb67db02e039b8808c0bd2dfaaf"
+      },
+      "frontend/dist/assets/index-CsYmTAOn.js": {
+        "bytes": 832357,
+        "sha256": "f58b1547c2751a240aeec257d5cf464b4d327d1199a6fe824c7fdcf8f6da3ca5"
+      },
+      "frontend/dist/assets/index-Cxw-X77a.js": {
+        "bytes": 835777,
+        "sha256": "cb1c81b83a7ab458a0948998c66fcb1cfeebe8b737384a531f91aef493a3a291"
+      },
+      "frontend/dist/assets/index-D3GVYAIS.js": {
+        "bytes": 779119,
+        "sha256": "97701a928838172279a3b06d60e870f7dfebe98d9f23f66fc6270ca77e63fc53"
+      },
+      "frontend/dist/assets/index-D9XC0PTF.css": {
+        "bytes": 63865,
+        "sha256": "ff1f14c88b5352e83f80b87a808dfe89a1844f31a676f62597265211bd93eb28"
+      },
+      "frontend/dist/assets/index-DCNCx4Rx.css": {
+        "bytes": 65000,
+        "sha256": "7cfc2b05b4693720dfc07984109fc8aefc770bf833b316cf4663bdb4461525d2"
+      },
+      "frontend/dist/assets/index-DI3-UDXj.js": {
+        "bytes": 788280,
+        "sha256": "071deb8c51d383b94897993643961e65bea4319c0804e38e01df499c94829aa1"
+      },
+      "frontend/dist/assets/index-DMfurRhV.js": {
+        "bytes": 831099,
+        "sha256": "8f89d1098f8a27d5cb67ac1a6b3a06aef91d6da97c852557b0718bafcff65b9b"
+      },
+      "frontend/dist/assets/index-DPKw9XWn.js": {
+        "bytes": 792203,
+        "sha256": "d840f94ad4d9310bed758cb3297e73e9ba89cd7e4e96de66fd93811302ad2ebf"
+      },
+      "frontend/dist/assets/index-DeMkJDqk.js": {
+        "bytes": 778187,
+        "sha256": "8a2615b5c36132a1f330099172cd69446a560d8f97063c37216cf0a9003c1e1e"
+      },
+      "frontend/dist/assets/index-Dhh3l3fV.css": {
+        "bytes": 64423,
+        "sha256": "f8ba86eb7fe7e7a6decc44ccd3ce1c2bc01a6e91ce1aa35c9e6128a951f9816c"
+      },
+      "frontend/dist/assets/index-Dn91f-dZ.js": {
+        "bytes": 776254,
+        "sha256": "2e148e18b11b37e87e77e2d8c1843f60a24ba4ad9419e37c6e01581923ff75f2"
+      },
+      "frontend/dist/assets/index-Dr_D0Fdd.js": {
+        "bytes": 830288,
+        "sha256": "7c9e65b9b91281facb0864db74ec442b1bc170cfb97e1aba6c93f57bd527d65a"
+      },
+      "frontend/dist/assets/index-I1wqk75p.js": {
+        "bytes": 776188,
+        "sha256": "a363bcea90b03c16ad1d71f41b4dd311b5c4236332a0ef3d83c89e3d16aba53e"
+      },
+      "frontend/dist/assets/index-OpQ6hnUI.js": {
+        "bytes": 762386,
+        "sha256": "60541aa9a3d624322ee30252947398d6e78b4b96501424e7a62151ac7cdf1dd9"
+      },
+      "frontend/dist/assets/index-PUgO8LOb.js": {
+        "bytes": 789709,
+        "sha256": "a70c1a80cc422a0c0ebda208d837d973103b00ca3752d12474f14c5b0fce022b"
+      },
+      "frontend/dist/assets/index-U82A6X2i.js": {
+        "bytes": 816184,
+        "sha256": "478157832c32bb19ff78bffe50bafca455958f3c755f536059e73b5bd03ab4b4"
+      },
+      "frontend/dist/assets/index-Y1JZgE8l.css": {
+        "bytes": 64693,
+        "sha256": "947a80a42aeed21256f7bd8a80bb2d3cd985d745af3a337eea2f7ec8ffbe8cb1"
+      },
+      "frontend/dist/assets/index-_RzxgRpT.css": {
+        "bytes": 64062,
+        "sha256": "e8a3347a0e1703373d9db7061caae6d5563eed1b298e7ff503660a4dde9338ed"
+      },
+      "frontend/dist/assets/index-np50J583.js": {
+        "bytes": 834520,
+        "sha256": "be1c1ba7af104180e93da0ab0de063da12f39782e4edd463d16e7faa53f0b048"
+      },
+      "frontend/dist/assets/index-vKvknuER.js": {
+        "bytes": 814851,
+        "sha256": "cfbebcc99e7e1f67bf0c4798edb1bde50de7a52f0a867ce3af65841774e064c1"
+      },
+      "frontend/dist/images/placeholder-stock-logo.png": {
+        "bytes": 152,
+        "sha256": "4598cc3216929f2ffaf7935d20c5e03ae6ddeb3cfbc1fa835dd2ad27ade06e40"
+      },
+      "frontend/dist/index.html": {
+        "bytes": 504,
+        "sha256": "8dbe6f184971bf445da696e4fae9ed7e7599a7c4b0885d8ab9cae47d97f20bee"
+      },
+      "jbravo_web_dashboard/__init__.py": {
+        "bytes": 53,
+        "sha256": "d2c418d4cdc03c011be6aec3b4133e6c78b7f2635b0cde6c086d4ab457581400"
+      },
+      "jbravo_web_dashboard/combined_trade_gross.py": {
+        "bytes": 47338,
+        "sha256": "3abcae59f85b8f28365ce9c4eb67c85f8a5ad13bcb1dd077a5e0061732c0ab63"
+      },
+      "jbravo_web_dashboard/dashboard_app.py": {
+        "bytes": 494461,
+        "sha256": "f6ec117e334931d4b4cf4f8d32c6e6c0e8c649a96ef892ba807a3f099f74a559"
+      },
+      "jbravo_web_dashboard/data_io.py": {
+        "bytes": 26475,
+        "sha256": "3b28edaa67fd1c0bfeb3724ea77f2ff315ea476f2ffa1cde352510b887507dab"
+      },
+      "jbravo_web_dashboard/log_reporting.py": {
+        "bytes": 5649,
+        "sha256": "18981bf74ece19fee687ba9d29fb465e1413ff0ca2600fbc7d8f8e6b683bf909"
+      },
+      "jbravo_web_dashboard/ml_overview_api.py": {
+        "bytes": 44979,
+        "sha256": "653011adc0cfbc7c24d43e4542dbdd69ad1b25d4ee2c1515f4e3f776cbaeb044"
+      },
+      "jbravo_web_dashboard/operational_status.py": {
+        "bytes": 22697,
+        "sha256": "453f3de1fa7031637cb80d92bb095861448bba7113aa4dcd96ce8a08610eebd4"
+      },
+      "jbravo_web_dashboard/pythonanywhere_usage.py": {
+        "bytes": 14804,
+        "sha256": "521e1f858316e5613731d62631029edc8d959625ea68b9553436c2c3ec694a7e"
+      },
+      "jbravo_web_dashboard/reporting_periods.py": {
+        "bytes": 4584,
+        "sha256": "946b5e664419ffa2bb3797ab9b538190759ef308fa02c678284ed503eb6bde0b"
+      },
+      "jbravo_web_dashboard/screener_health.py": {
+        "bytes": 82533,
+        "sha256": "51171d7fa176af19cafd94b0caa6e65bb0f954e83c18b97e8946383125171c8d"
+      },
+      "jbravo_web_dashboard/storage_refresh.py": {
+        "bytes": 7618,
+        "sha256": "8ec4f8738432dbf92115de5ca13bc96b350b5fc9fd96f0a45af072690e40913a"
+      },
+      "jbravo_web_dashboard/strategy_dashboard.py": {
+        "bytes": 16547,
+        "sha256": "4151c0175be20d606b07d869fe2a20e6d97248afd2fa00eaedbda30305eef1d9"
+      },
+      "jbravo_web_dashboard/strategy_scorecard.py": {
+        "bytes": 37161,
+        "sha256": "0dcbd57018afee8d4ee7927405565cbc6af3a31a922593352c9f578ef743d5ee"
+      },
+      "jbravo_web_dashboard/strategy_trade_history.py": {
+        "bytes": 29720,
+        "sha256": "aa4b96f77de781a2c6d66a3474a9e279a835fee761e1715c61712d6f9e847860"
+      }
+    },
+    "paper_only": true,
+    "postgresql_authoritative": true,
+    "preserved_absolute_files": {
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/executor/canonical_runtime.py": {
+        "bytes": 26873,
+        "sha256": "cb8ae6059a597efa93b7e1bab8013ef455c4440d93969f66012678441d9415b7"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/executor/executor_boot_20261121.py": {
+        "bytes": 18834,
+        "sha256": "65c955eff5627a33d2a9ccb2f37f30af96bc748634370de9c916db6ae24a677a"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/executor/merged_source_guard.py": {
+        "bytes": 8083,
+        "sha256": "3e24a7d21107b34eece15f5b36e67998d46e6e1bd7a5bfdb29d6fb10b0ea2686"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/executor/ownership_boot_support_20261121.py": {
+        "bytes": 2615,
+        "sha256": "0a8dc5781009a64bd81fce4ef614055b62a7fb4315d4c3bcdcbfbf7e5e0a5ebc"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/executor/strategy_entry_only_20261121.py": {
+        "bytes": 15407,
+        "sha256": "15b3d67fdddcc2bf23ff27ad388219cc93d612577aedee31add6689143e25a4d"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/executor/strategy_entry_preflight.py": {
+        "bytes": 10928,
+        "sha256": "5be5bd88f2f46cfecf2188c3b122a86798d629710c8b117d806d0a488c2896d3"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/executor/strategy_only_monitor.py": {
+        "bytes": 40399,
+        "sha256": "de661f8b1e7b91d31e50742d2d3a2e89d279dc926eb0c8da9179dc191df830be"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/executor/strategy_order_lifecycle.py": {
+        "bytes": 7230,
+        "sha256": "5f13ac51a2a43ecce1afdf5fc040c9a4857035bdd2b16326a99ebf19bdb0d0a1"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/executor/strategy_order_ownership_install.py": {
+        "bytes": 3407,
+        "sha256": "57e4131e409fb69da4bca88095dd6357b77de78be6f5be9cd13b8779497bda76"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/monitor/ownership_boot_support.py": {
+        "bytes": 14700,
+        "sha256": "39371cc359c15df70dd22cc022327deccddcfc1c34607741d3c0fc9e262d1402"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/monitor/strategy_monitor_boot_20261120.py": {
+        "bytes": 5367,
+        "sha256": "6ab28cbcf8c3dcf22240b9cfe05f5cd3867224f752662a5cc8f43fc5cb78a25e"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/monitor/strategy_only_monitor.py": {
+        "bytes": 40453,
+        "sha256": "37c3a1aef27fc707d015821c1eb1b0ffd58bc014252f96f17d72175441142fe6"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/monitor/strategy_order_lifecycle.py": {
+        "bytes": 7230,
+        "sha256": "5f13ac51a2a43ecce1afdf5fc040c9a4857035bdd2b16326a99ebf19bdb0d0a1"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/monitor/strategy_order_ownership_install.py": {
+        "bytes": 3893,
+        "sha256": "4faf9f900771aa5bdef7c328d06275bffe37a56f32f93c88f19fa3a61fd3bb36"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/monitor/strategy_pending_stop_replacement.py": {
+        "bytes": 9828,
+        "sha256": "1bfe01b48dc45ce77a1ef67e2cb2a70b55510db7a6497856a238802d5c38e105"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/monitor/strategy_quote_diagnostics.py": {
+        "bytes": 5007,
+        "sha256": "2368dbd4e671a6d1cdbc1d064f76efff9dc0ace76b4703616b7f0f7f339cd449"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ALPACA_DEC6_20261204_001/producer/market_daily_boot.py": {
+        "bytes": 7654,
+        "sha256": "adcde188e1ea9572a42e3ca0167b0646a134c4a9ac1b0efd98e98c16adf7dac5"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/brands/jbravo-icon-flat.svg": {
+        "bytes": 1375,
+        "sha256": "e97a9b5015031a9ff147d22bdc90145b2e04b4e48790a92c9aebcae21dce69c7"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/brands/jbravo-logo-flat.svg": {
+        "bytes": 4195,
+        "sha256": "61d63957f820c007e2bde78f376046750329e22db8084e3713cbda11934ff148"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/brands/jbravo-logo-glow.svg": {
+        "bytes": 4940,
+        "sha256": "7990e56c1fe448c42a2b9236c8c011a8fc5427509c38a75c5bfae87a597d07aa"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/brands/motion/bot-scan.svg": {
+        "bytes": 2068,
+        "sha256": "90334642452d5435b1550e659343314d6328296dc3f9783a95706e41d18c0f96"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/brands/motion/profit-glow.svg": {
+        "bytes": 1607,
+        "sha256": "a063ebc64022d407358b760f72dcca29d1650c0017cc4aef74a247e1a7e27115"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/brands/motion/pulse-bars.svg": {
+        "bytes": 2033,
+        "sha256": "ec027ad9bf1f6e96fd6c2c0cd95347db225c31875137a448a29565641ca3360d"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/ALGT-1ca54621bea02d11aa241ce6c8c791fdcf8e569852d355ff77bcb1b7309d28d3.png": {
+        "bytes": 9995,
+        "sha256": "1ca54621bea02d11aa241ce6c8c791fdcf8e569852d355ff77bcb1b7309d28d3"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/AMC-fd6b2608018277879728afb96e3339e472302d63c9da136ea6d2833f485ffdaa.png": {
+        "bytes": 6999,
+        "sha256": "fd6b2608018277879728afb96e3339e472302d63c9da136ea6d2833f485ffdaa"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/APH-404b9a7289ab35a2e4a971222e405dc409609d358e60ed38ef6d3968ca45f3ce.png": {
+        "bytes": 7332,
+        "sha256": "404b9a7289ab35a2e4a971222e405dc409609d358e60ed38ef6d3968ca45f3ce"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/AVT-056fe0ec51f5f7edbd8fa9f5780be739cf7a4d11c4d6d4afaf42b1b98353d95c.png": {
+        "bytes": 7824,
+        "sha256": "056fe0ec51f5f7edbd8fa9f5780be739cf7a4d11c4d6d4afaf42b1b98353d95c"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/CRC-9096a9826d55a7b01dd8048994e7f54da85fbf4d113af433ff9d9286fc468b3f.png": {
+        "bytes": 12259,
+        "sha256": "9096a9826d55a7b01dd8048994e7f54da85fbf4d113af433ff9d9286fc468b3f"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/CRM-a52083c817f4f6ea15adc50d72adb1e7fa22b70537ab1edca6a8d3020ed7bbfb.png": {
+        "bytes": 39389,
+        "sha256": "a52083c817f4f6ea15adc50d72adb1e7fa22b70537ab1edca6a8d3020ed7bbfb"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/DT-eb7be15afd5d4911bd35c1fecae1e71d2c444174d78432a3f0c4accd9a981bb7.png": {
+        "bytes": 29891,
+        "sha256": "eb7be15afd5d4911bd35c1fecae1e71d2c444174d78432a3f0c4accd9a981bb7"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/ELAN-4cf0d2747530759c572744a9b56cc94ac0e72b057c2f9c4c813b3a66395ce554.png": {
+        "bytes": 27261,
+        "sha256": "4cf0d2747530759c572744a9b56cc94ac0e72b057c2f9c4c813b3a66395ce554"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/ENVA-8cd9608cdc9522a57a6f3cce6a382073e93801b24bac0385086907ebbe86aa7b.png": {
+        "bytes": 19670,
+        "sha256": "8cd9608cdc9522a57a6f3cce6a382073e93801b24bac0385086907ebbe86aa7b"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/ETSY-cae807119ed34bd0e2efb6dd82b46b5ac8958496c7178ea9101e8b231eb3ba8e.png": {
+        "bytes": 27254,
+        "sha256": "cae807119ed34bd0e2efb6dd82b46b5ac8958496c7178ea9101e8b231eb3ba8e"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/FULT-907394da5afeb2db8e75726764a6481b47e3f8e68d86b69c6d55713c22b20a90.png": {
+        "bytes": 18071,
+        "sha256": "907394da5afeb2db8e75726764a6481b47e3f8e68d86b69c6d55713c22b20a90"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/GDS-f52ca54b6e2f17ee5d20addc64f91c83bc7af02c1eccb502c07d5ae7278547a3.png": {
+        "bytes": 37382,
+        "sha256": "f52ca54b6e2f17ee5d20addc64f91c83bc7af02c1eccb502c07d5ae7278547a3"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/IESC-d12f911c71222d481ecc29c67e9f6a33218e142a01cd1a2f21fe85950b1a23fc.png": {
+        "bytes": 25627,
+        "sha256": "d12f911c71222d481ecc29c67e9f6a33218e142a01cd1a2f21fe85950b1a23fc"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/MOD-e7b919bdafb2d726a912d6cce65b5ffd76f5995ac6a412badc7a3f9ce0b658f0.png": {
+        "bytes": 33362,
+        "sha256": "e7b919bdafb2d726a912d6cce65b5ffd76f5995ac6a412badc7a3f9ce0b658f0"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/MUR-bd3beacb78f55619966a70e7f6b71a96ee9bc3de8bc145605a40fa6fa8fc1072.png": {
+        "bytes": 42289,
+        "sha256": "bd3beacb78f55619966a70e7f6b71a96ee9bc3de8bc145605a40fa6fa8fc1072"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/PATH-1a6c93183093e0c1bd1ff73610a5c11f0c14e76a5f775cf95f1daabdbb7358eb.png": {
+        "bytes": 8641,
+        "sha256": "1a6c93183093e0c1bd1ff73610a5c11f0c14e76a5f775cf95f1daabdbb7358eb"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/RTX-470e3dce785c53fa5137b35f0db7a37cfa4de4f7f82649f4510c4c0b46196d04.png": {
+        "bytes": 28318,
+        "sha256": "470e3dce785c53fa5137b35f0db7a37cfa4de4f7f82649f4510c4c0b46196d04"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/RYTM-de835a7af00ba0204029c18f03729d7cb8812f1ca0dbf3b467cd2b0178dbd63d.png": {
+        "bytes": 8377,
+        "sha256": "de835a7af00ba0204029c18f03729d7cb8812f1ca0dbf3b467cd2b0178dbd63d"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/SGI-53cb0cab94e5b325eeeb637fdac72196b642a4d28d0944c81efdca51a967d718.png": {
+        "bytes": 14697,
+        "sha256": "53cb0cab94e5b325eeeb637fdac72196b642a4d28d0944c81efdca51a967d718"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/SHLS-656a717bf7f99ab2e99229e3ce07631f33c2c25e41566dc08e1287451e95c4d4.png": {
+        "bytes": 37348,
+        "sha256": "656a717bf7f99ab2e99229e3ce07631f33c2c25e41566dc08e1287451e95c4d4"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/STRL-41a58ad82b28c910dd98ea49fd41c055b0d0c8a070ab4926888f358e5d1b97e8.png": {
+        "bytes": 5535,
+        "sha256": "41a58ad82b28c910dd98ea49fd41c055b0d0c8a070ab4926888f358e5d1b97e8"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/WMG-9b74784937fa8ccd9c5faada82728463bb9198e734ab9f919a9364e4e824d469.png": {
+        "bytes": 19834,
+        "sha256": "9b74784937fa8ccd9c5faada82728463bb9198e734ab9f919a9364e4e824d469"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/WULF-80ee003e1c97258c35ef41ea8591af186ef00dab82043471750478493f791f4a.png": {
+        "bytes": 36432,
+        "sha256": "80ee003e1c97258c35ef41ea8591af186ef00dab82043471750478493f791f4a"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/company-logos/YPF-fc718a66f3876949d97533b52c7341518d3b8f9c1dffdb0fffe4053bc81a8b1a.png": {
+        "bytes": 4361,
+        "sha256": "fc718a66f3876949d97533b52c7341518d3b8f9c1dffdb0fffe4053bc81a8b1a"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-BBdbWMVx.js": {
+        "bytes": 793345,
+        "sha256": "f245808ebfde11b1c344bff09b0d3ed118b228fc3cb89b6ab0caa52f031f4ef6"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-BCM4eP8Y.js": {
+        "bytes": 832096,
+        "sha256": "955b6cdb8fa54c854b3ea216091aff6b30952aa1b384d7f888109dbe110a1454"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-BJSnhvwY.css": {
+        "bytes": 65169,
+        "sha256": "0c2765e6daa2b159dee429ff091d820b3c63024d205089021673f69dc32ea3f0"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-BK0PjWF_.css": {
+        "bytes": 64586,
+        "sha256": "77bb248ad3d8968c763664a1ab4d3c61fa4015b97191549df4380bd9bfb9c8cb"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-BKHd19ML.js": {
+        "bytes": 836584,
+        "sha256": "c340e061ab672c2e1014eae581aad382efb012f834e72d37093447a6db59d5ef"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-B_9DaAqg.css": {
+        "bytes": 63996,
+        "sha256": "8b1f6e3bd67e2754d9d14c9ed50e2b37155dcb390ee91fe0f3f0dafbbb8fe392"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-C-EUkfHr.css": {
+        "bytes": 64812,
+        "sha256": "92b94c7b98bcf1171d5cac8dca6fbe236f9a2c70284bd23558258f720728a19e"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-C3QOJ1zF.js": {
+        "bytes": 837155,
+        "sha256": "a1ef9ae54cabd1210ce0692142bd1d3d2e6a7913d1fb6e888ce6c5f7cf8d2d68"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-CNB-KuAa.js": {
+        "bytes": 834430,
+        "sha256": "cb9dac16703b82bcfcb81217f0cde94d56e30bf207de6ad75c253fa7373b9beb"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-CNKRWn6W.js": {
+        "bytes": 817037,
+        "sha256": "fdd6f8d8f200e8a504dd384a2900cd0131627649390415288c017160e4534243"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-CP3qUaR3.js": {
+        "bytes": 789173,
+        "sha256": "74177f05f82d3e6666f61afed3154868296d92caea7110fcc39ef356119224df"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-CalpE0dk.js": {
+        "bytes": 793323,
+        "sha256": "a284b6adb1b222a52904f7c66149547d9abeccb67db02e039b8808c0bd2dfaaf"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-CsYmTAOn.js": {
+        "bytes": 832357,
+        "sha256": "f58b1547c2751a240aeec257d5cf464b4d327d1199a6fe824c7fdcf8f6da3ca5"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-Cxw-X77a.js": {
+        "bytes": 835777,
+        "sha256": "cb1c81b83a7ab458a0948998c66fcb1cfeebe8b737384a531f91aef493a3a291"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-D3GVYAIS.js": {
+        "bytes": 779119,
+        "sha256": "97701a928838172279a3b06d60e870f7dfebe98d9f23f66fc6270ca77e63fc53"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-D9XC0PTF.css": {
+        "bytes": 63865,
+        "sha256": "ff1f14c88b5352e83f80b87a808dfe89a1844f31a676f62597265211bd93eb28"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-DCNCx4Rx.css": {
+        "bytes": 65000,
+        "sha256": "7cfc2b05b4693720dfc07984109fc8aefc770bf833b316cf4663bdb4461525d2"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-DI3-UDXj.js": {
+        "bytes": 788280,
+        "sha256": "071deb8c51d383b94897993643961e65bea4319c0804e38e01df499c94829aa1"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-DMfurRhV.js": {
+        "bytes": 831099,
+        "sha256": "8f89d1098f8a27d5cb67ac1a6b3a06aef91d6da97c852557b0718bafcff65b9b"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-DPKw9XWn.js": {
+        "bytes": 792203,
+        "sha256": "d840f94ad4d9310bed758cb3297e73e9ba89cd7e4e96de66fd93811302ad2ebf"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-DeMkJDqk.js": {
+        "bytes": 778187,
+        "sha256": "8a2615b5c36132a1f330099172cd69446a560d8f97063c37216cf0a9003c1e1e"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-Dhh3l3fV.css": {
+        "bytes": 64423,
+        "sha256": "f8ba86eb7fe7e7a6decc44ccd3ce1c2bc01a6e91ce1aa35c9e6128a951f9816c"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-Dn91f-dZ.js": {
+        "bytes": 776254,
+        "sha256": "2e148e18b11b37e87e77e2d8c1843f60a24ba4ad9419e37c6e01581923ff75f2"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-Dr_D0Fdd.js": {
+        "bytes": 830288,
+        "sha256": "7c9e65b9b91281facb0864db74ec442b1bc170cfb97e1aba6c93f57bd527d65a"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-I1wqk75p.js": {
+        "bytes": 776188,
+        "sha256": "a363bcea90b03c16ad1d71f41b4dd311b5c4236332a0ef3d83c89e3d16aba53e"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-OpQ6hnUI.js": {
+        "bytes": 762386,
+        "sha256": "60541aa9a3d624322ee30252947398d6e78b4b96501424e7a62151ac7cdf1dd9"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-PUgO8LOb.js": {
+        "bytes": 789709,
+        "sha256": "a70c1a80cc422a0c0ebda208d837d973103b00ca3752d12474f14c5b0fce022b"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-U82A6X2i.js": {
+        "bytes": 816184,
+        "sha256": "478157832c32bb19ff78bffe50bafca455958f3c755f536059e73b5bd03ab4b4"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-Y1JZgE8l.css": {
+        "bytes": 64693,
+        "sha256": "947a80a42aeed21256f7bd8a80bb2d3cd985d745af3a337eea2f7ec8ffbe8cb1"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-_RzxgRpT.css": {
+        "bytes": 64062,
+        "sha256": "e8a3347a0e1703373d9db7061caae6d5563eed1b298e7ff503660a4dde9338ed"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-np50J583.js": {
+        "bytes": 834520,
+        "sha256": "be1c1ba7af104180e93da0ab0de063da12f39782e4edd463d16e7faa53f0b048"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/assets/index-vKvknuER.js": {
+        "bytes": 814851,
+        "sha256": "cfbebcc99e7e1f67bf0c4798edb1bde50de7a52f0a867ce3af65841774e064c1"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/images/placeholder-stock-logo.png": {
+        "bytes": 152,
+        "sha256": "4598cc3216929f2ffaf7935d20c5e03ae6ddeb3cfbc1fa835dd2ad27ade06e40"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/frontend/dist/index.html": {
+        "bytes": 504,
+        "sha256": "8dbe6f184971bf445da696e4fae9ed7e7599a7c4b0885d8ab9cae47d97f20bee"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/jbravo_web_dashboard/__init__.py": {
+        "bytes": 53,
+        "sha256": "d2c418d4cdc03c011be6aec3b4133e6c78b7f2635b0cde6c086d4ab457581400"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/jbravo_web_dashboard/combined_trade_gross.py": {
+        "bytes": 47338,
+        "sha256": "3abcae59f85b8f28365ce9c4eb67c85f8a5ad13bcb1dd077a5e0061732c0ab63"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/jbravo_web_dashboard/dashboard_app.py": {
+        "bytes": 494461,
+        "sha256": "f6ec117e334931d4b4cf4f8d32c6e6c0e8c649a96ef892ba807a3f099f74a559"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/jbravo_web_dashboard/data_io.py": {
+        "bytes": 26475,
+        "sha256": "3b28edaa67fd1c0bfeb3724ea77f2ff315ea476f2ffa1cde352510b887507dab"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/jbravo_web_dashboard/log_reporting.py": {
+        "bytes": 5649,
+        "sha256": "18981bf74ece19fee687ba9d29fb465e1413ff0ca2600fbc7d8f8e6b683bf909"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/jbravo_web_dashboard/ml_overview_api.py": {
+        "bytes": 44979,
+        "sha256": "653011adc0cfbc7c24d43e4542dbdd69ad1b25d4ee2c1515f4e3f776cbaeb044"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/jbravo_web_dashboard/operational_status.py": {
+        "bytes": 22683,
+        "sha256": "046f7917318e3b7a42a3cedc9ae621f993b5f9a3e9cdeb683a13eebb0878ec87"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/jbravo_web_dashboard/pythonanywhere_usage.py": {
+        "bytes": 14804,
+        "sha256": "521e1f858316e5613731d62631029edc8d959625ea68b9553436c2c3ec694a7e"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/jbravo_web_dashboard/reporting_periods.py": {
+        "bytes": 4584,
+        "sha256": "946b5e664419ffa2bb3797ab9b538190759ef308fa02c678284ed503eb6bde0b"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/jbravo_web_dashboard/screener_health.py": {
+        "bytes": 82533,
+        "sha256": "51171d7fa176af19cafd94b0caa6e65bb0f954e83c18b97e8946383125171c8d"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/jbravo_web_dashboard/storage_refresh.py": {
+        "bytes": 7618,
+        "sha256": "8ec4f8738432dbf92115de5ca13bc96b350b5fc9fd96f0a45af072690e40913a"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/jbravo_web_dashboard/strategy_dashboard.py": {
+        "bytes": 16547,
+        "sha256": "4151c0175be20d606b07d869fe2a20e6d97248afd2fa00eaedbda30305eef1d9"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/jbravo_web_dashboard/strategy_scorecard.py": {
+        "bytes": 37161,
+        "sha256": "0dcbd57018afee8d4ee7927405565cbc6af3a31a922593352c9f578ef743d5ee"
+      },
+      "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261123_023/jbravo_web_dashboard/strategy_trade_history.py": {
+        "bytes": 29720,
+        "sha256": "aa4b96f77de781a2c6d66a3474a9e279a835fee761e1715c61712d6f9e847860"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ENTRY_PREFLIGHT_RECHECK_20261109_001/canonical_runtime.py": {
+        "bytes": 26873,
+        "sha256": "cb8ae6059a597efa93b7e1bab8013ef455c4440d93969f66012678441d9415b7"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ENTRY_PREFLIGHT_RECHECK_20261109_001/executor_boot_20261121.py": {
+        "bytes": 18580,
+        "sha256": "44aa4d43ef4d655e77f7b0411cd16381a59d13fb20bce627a0eab3e5af22c7fa"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ENTRY_PREFLIGHT_RECHECK_20261109_001/merged_source_guard.py": {
+        "bytes": 8083,
+        "sha256": "3e24a7d21107b34eece15f5b36e67998d46e6e1bd7a5bfdb29d6fb10b0ea2686"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ENTRY_PREFLIGHT_RECHECK_20261109_001/ownership_boot_support_20261121.py": {
+        "bytes": 2615,
+        "sha256": "a2aa242d178a096152e9f41f58bb0865d9b4d2c64c6180324eed3f314323475e"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ENTRY_PREFLIGHT_RECHECK_20261109_001/strategy_entry_only_20261121.py": {
+        "bytes": 15407,
+        "sha256": "15b3d67fdddcc2bf23ff27ad388219cc93d612577aedee31add6689143e25a4d"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ENTRY_PREFLIGHT_RECHECK_20261109_001/strategy_entry_preflight.py": {
+        "bytes": 10928,
+        "sha256": "5be5bd88f2f46cfecf2188c3b122a86798d629710c8b117d806d0a488c2896d3"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ENTRY_PREFLIGHT_RECHECK_20261109_001/strategy_only_monitor.py": {
+        "bytes": 40399,
+        "sha256": "6e5a2502c8d0766f5e809820f4bda224bbce7cf1c8e7f51b412d5873ff9436ee"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ENTRY_PREFLIGHT_RECHECK_20261109_001/strategy_order_lifecycle.py": {
+        "bytes": 7230,
+        "sha256": "5f13ac51a2a43ecce1afdf5fc040c9a4857035bdd2b16326a99ebf19bdb0d0a1"
+      },
+      "/home/RasPatrick/jbravo-research-tools/ENTRY_PREFLIGHT_RECHECK_20261109_001/strategy_order_ownership_install.py": {
+        "bytes": 3407,
+        "sha256": "57e4131e409fb69da4bca88095dd6357b77de78be6f5be9cd13b8779497bda76"
+      },
+      "/home/RasPatrick/jbravo-research-tools/MONITOR_QUOTE_DIAGNOSTICS_20261109_001/ownership_boot_support.py": {
+        "bytes": 14432,
+        "sha256": "f79c0b66522e874c06a69efaee7ec1b924886b01cb49abc0b96979254bf97dd5"
+      },
+      "/home/RasPatrick/jbravo-research-tools/MONITOR_QUOTE_DIAGNOSTICS_20261109_001/strategy_monitor_boot_20261120.py": {
+        "bytes": 5367,
+        "sha256": "223bcb96d0d6a25de2928de7a3fc11d762d2be6c14d8a994ff356afc3d4009f1"
+      },
+      "/home/RasPatrick/jbravo-research-tools/MONITOR_QUOTE_DIAGNOSTICS_20261109_001/strategy_only_monitor.py": {
+        "bytes": 40453,
+        "sha256": "7bf4639c15dd3cc14a5c3d4542992975a73cdd86f814fc5830186502e3671ddb"
+      },
+      "/home/RasPatrick/jbravo-research-tools/MONITOR_QUOTE_DIAGNOSTICS_20261109_001/strategy_order_lifecycle.py": {
+        "bytes": 7230,
+        "sha256": "5f13ac51a2a43ecce1afdf5fc040c9a4857035bdd2b16326a99ebf19bdb0d0a1"
+      },
+      "/home/RasPatrick/jbravo-research-tools/MONITOR_QUOTE_DIAGNOSTICS_20261109_001/strategy_order_ownership_install.py": {
+        "bytes": 3893,
+        "sha256": "4faf9f900771aa5bdef7c328d06275bffe37a56f32f93c88f19fa3a61fd3bb36"
+      },
+      "/home/RasPatrick/jbravo-research-tools/MONITOR_QUOTE_DIAGNOSTICS_20261109_001/strategy_pending_stop_replacement.py": {
+        "bytes": 9828,
+        "sha256": "1bfe01b48dc45ce77a1ef67e2cb2a70b55510db7a6497856a238802d5c38e105"
+      },
+      "/home/RasPatrick/jbravo-research-tools/MONITOR_QUOTE_DIAGNOSTICS_20261109_001/strategy_quote_diagnostics.py": {
+        "bytes": 5007,
+        "sha256": "fa2b596c34594d834a333bbe62c97b31f5c94c505d7641944f2bd337bc50d0f5"
+      },
+      "/home/RasPatrick/jbravo-research-tools/STRATEGY_DASHBOARD_20261106_001/market_daily_boot.py": {
+        "bytes": 7398,
+        "sha256": "f8234fe17fa49e5931d1cc2c84cb31886f2ec89a5f7648530b384ce450eab200"
+      },
+      "/home/RasPatrick/jbravo_screener/.git/HEAD": {
+        "bytes": 49,
+        "sha256": "04a89bf6aadae0951619eea136e5e388b53fea398439b7eda46030548ec2a857"
+      },
+      "/home/RasPatrick/jbravo_screener/.git/index": {
+        "bytes": 111780,
+        "sha256": "7678deb2dfc2f1b86a3ae55c59157d4f7f05434ab11feb0c4e05e2db435d1d00"
+      },
+      "/home/RasPatrick/jbravo_screener/.git/refs/heads/release/step41-delivery-20260304": {
+        "bytes": 41,
+        "sha256": "ac012d2f60b4868fca5b85a58acc08c342e3cae592159dec3984dbd87bcd837c"
+      },
+      "/home/RasPatrick/jbravo_screener/bin/run_monitor_positions.sh": {
+        "bytes": 1825,
+        "sha256": "3c8dfcdc5840126412c4340077cfc71532a1c23f5fbfab2481b7431c2e1641fb"
+      },
+      "/home/RasPatrick/jbravo_screener/bin/run_pipeline_task.sh": {
+        "bytes": 411,
+        "sha256": "64dd1ed696eda2b8776fb60b5bcd47eb4832a47b33eaa7e9d8f7dcda3f932771"
+      },
+      "/home/RasPatrick/jbravo_screener/bin/run_premarket_once.sh": {
+        "bytes": 4939,
+        "sha256": "576b49f152f9732644bce6b512a5119da204e7365e369c7ffeab01c199241a8e"
+      },
+      "/home/RasPatrick/jbravo_screener/config/chart_pattern_companions.json": {
+        "bytes": 447,
+        "sha256": "2f6ef79d8815e726e86e41f093475be0108a74db834618946108b5e5a78f7c07"
+      },
+      "/home/RasPatrick/jbravo_screener/config/strategy_companions.json": {
+        "bytes": 395,
+        "sha256": "91708f6151072d52f093129560dbb072f5f8297a23abae78b1f19fd730dcefba"
+      },
+      "/home/RasPatrick/jbravo_screener/config/strategy_execution.json": {
+        "bytes": 439,
+        "sha256": "610a14ba6f62e970bdb0f7cba8f8c4aad8a7f8c9e7ace2c974efbebb869c8fee"
+      },
+      "/home/RasPatrick/jbravo_screener/config/strategy_pipeline.json": {
+        "bytes": 337,
+        "sha256": "43916d49cd3591a247ded1bd5a0e0ea81b87346179be1fc76a99075b8d4700e8"
+      },
+      "/home/RasPatrick/jbravo_screener/config/strategy_scan_daily.json": {
+        "bytes": 900,
+        "sha256": "764d9d13617dc703a38b031d98a533c8126707098850ccc97151b0545a9e1a91"
+      },
+      "/home/RasPatrick/jbravo_screener/dashboards/dashboard_app.py": {
+        "bytes": 487139,
+        "sha256": "3d44af9f0b0cde77b292964df5957d9966bc7ae3a88c203ab9b51c2db4d091cf"
+      },
+      "/home/RasPatrick/jbravo_screener/dashboards/data_io.py": {
+        "bytes": 26507,
+        "sha256": "7320c32037d39eff9f8b3f23f2b8796ebacd251c3b084976dfb8cbe69cd60130"
+      },
+      "/home/RasPatrick/jbravo_screener/dashboards/db_client.py": {
+        "bytes": 1471,
+        "sha256": "1b4eaa96b1731099192d32867a0d4c4b1bb31170ea0e38b001b48cbf3b45ca17"
+      },
+      "/home/RasPatrick/jbravo_screener/dashboards/execution_gross_projection.py": {
+        "bytes": 20243,
+        "sha256": "f39f15211c03a5adc53958877c30b246e6e0e7122ddddccd9a91c5833ad4d872"
+      },
+      "/home/RasPatrick/jbravo_screener/dashboards/ml_overview_api.py": {
+        "bytes": 44215,
+        "sha256": "8f13dd098512293de0734dcdb27ed28ab935a45897731ad9bbe92bca854e1154"
+      },
+      "/home/RasPatrick/jbravo_screener/dashboards/ml_tab.py": {
+        "bytes": 3139,
+        "sha256": "4abf5750cd49a4daf4e9c6d7ecd969f05c4b0f4f7af956929a74ab913561b5a2"
+      },
+      "/home/RasPatrick/jbravo_screener/dashboards/operational_status.py": {
+        "bytes": 19776,
+        "sha256": "e5f5c7ebf4d1d9a3617aa41e1d35864af045472ded58dd6baacfb0feb2af41bf"
+      },
+      "/home/RasPatrick/jbravo_screener/dashboards/overview.py": {
+        "bytes": 24209,
+        "sha256": "fdff3c84f52a55ff5397683de708262ebc727dcd9f5e64625714877ee6645c6c"
+      },
+      "/home/RasPatrick/jbravo_screener/dashboards/pipeline_tab.py": {
+        "bytes": 2515,
+        "sha256": "47fc5484a17d3d74514474b44d0f1845c9a25487e9611fdf9afb93ffc6f8de6f"
+      },
+      "/home/RasPatrick/jbravo_screener/dashboards/recorded_trade_analytics.py": {
+        "bytes": 13692,
+        "sha256": "8c665108b1a4fd1c068b37fbca9980f8adc8850a21d738c76ab85624bc8e8b84"
+      },
+      "/home/RasPatrick/jbravo_screener/dashboards/screener_health.py": {
+        "bytes": 82518,
+        "sha256": "58c21075723d303addcb81e108a809498de33635a97e11d0c47da5845cf19f6a"
+      },
+      "/home/RasPatrick/jbravo_screener/dashboards/source_contracts.py": {
+        "bytes": 13458,
+        "sha256": "e5179e04dcbdf54e2741ac91314a2aef3b97bc00622d747459343ac141847be1"
+      },
+      "/home/RasPatrick/jbravo_screener/dashboards/utils.py": {
+        "bytes": 17942,
+        "sha256": "6c329cf23e11b163a16dc01709f6c27f03cce238df114fae60617db89f5e7727"
+      },
+      "/home/RasPatrick/jbravo_screener/pyproject.toml": {
+        "bytes": 876,
+        "sha256": "6e83d5c6946eb46a5079367b032813cb0ba4e419481adce4d389ad35803707c8"
+      },
+      "/home/RasPatrick/jbravo_screener/requirements.txt": {
+        "bytes": 666,
+        "sha256": "9a50c981fafd3d05ac5916a565a79d27f26b9054519f0b7b36a6a68c38591303"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/__init__.py": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/backtest_core.py": {
+        "bytes": 27924,
+        "sha256": "348f9d53ea2ca0c506ae49aecc8b37ec7e1ae9a1c31ef253e81947a92d621fe5"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/bull_flag_companion.py": {
+        "bytes": 13812,
+        "sha256": "a8602c85f0dd49dc2db3ef4a0832095b9c0166570e8420db2e4a9cdc65c11c07"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/bull_flag_strategy.py": {
+        "bytes": 5039,
+        "sha256": "29e05116f8614b4e03d3eb6d626053136b26392dd9484ec69cd48472b716933f"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/candidate007_worker_fence.py": {
+        "bytes": 5810,
+        "sha256": "4378e233b099af20ff96d60ed2147d4295e48a0622d9a915125a5d3a8da5f5e1"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/chart_patterns.py": {
+        "bytes": 14601,
+        "sha256": "546cb721be567ae8aa400a55a6cd33eb265be313961b96132cd13926107657b8"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/daily_strategy_scan.py": {
+        "bytes": 23726,
+        "sha256": "0e153130129cd6018cfabe110f7da9166dc13fe83258b73589e4d2939aa59df3"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/db.py": {
+        "bytes": 195605,
+        "sha256": "cdadff4d2236b21e8cc2cf244316f6fc8e7b00d8a2f62779087fb878eea01692"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/db_queries.py": {
+        "bytes": 8721,
+        "sha256": "02fb912a589d4619c5f30e202e0347d67a4fa582a946f4109b270658dc3d4b11"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/execute_trades.py": {
+        "bytes": 333872,
+        "sha256": "7e2028d7570605556717936949b3f6acc5dc710af001dcad4222ebfb46880fed"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/executor_health.py": {
+        "bytes": 41814,
+        "sha256": "682eda5540daeea9e1a26edd205908a936ffedb06abc5f3bef8252f30668a4a9"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/feature_generator.py": {
+        "bytes": 26633,
+        "sha256": "655be42470cc4fffb546c6e5f0353c60e4b34ae409c40f5377c60af8bc063ab7"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/features.py": {
+        "bytes": 21773,
+        "sha256": "51ba1cda477ee75616dbfdf694772b78a0f6666b041ad5f95a9ba33ee9cd8464"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/gross_paper_accounting.py": {
+        "bytes": 18410,
+        "sha256": "141cb57327f898f30eab1fba9f06bad7da2b2ea9eb3d1a7308c1f285b73e36f3"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/indicators.py": {
+        "bytes": 3009,
+        "sha256": "9feece6f7dd98dbaf9866595dd969ab993e12773a6051fd9339c9c6e051b7f70"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/label_generator.py": {
+        "bytes": 12831,
+        "sha256": "faab6698320cd6aed24aa6160a90ea99ebde36dc21ec56f0c54292e8d63b4853"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/metrics.py": {
+        "bytes": 29216,
+        "sha256": "781573df048b3372b4007b39130670fe7986334e882c1bc602c389fd585fe260"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/monitor_positions.py": {
+        "bytes": 145019,
+        "sha256": "953bb93cda751f2d649ff8167e49e6c07e85b707af9173bc40bfa544a12b0f07"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/ops/run_canary_smoke.sh": {
+        "bytes": 502,
+        "sha256": "47ce8170006411851c5ffc0bef70f656177640c7102e0adbce0e62c57dc12eef"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/ops/run_primary_pipeline.sh": {
+        "bytes": 569,
+        "sha256": "8c13cc7b41557b34f90ed615a1f17d7c002f7f7101548cac23a72efbc5be2bfb"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/ops/run_pythonanywhere_primary_pipeline.sh": {
+        "bytes": 589,
+        "sha256": "ea786bf2c4dc03086371b057151bf3710bf41ce263d5a7fc247aba58e158ccca"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/pattern_strategy.py": {
+        "bytes": 5483,
+        "sha256": "8f7b469a68afe06e783092ebf62cb120f2319569feaa61d25cbcae6cdd90d01e"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/pipeline_postflight.py": {
+        "bytes": 36227,
+        "sha256": "42505e11f4e2353c8b70972867ee30efe0fc5f33b9e9d7f179964a1a02312938"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/primary_paper_pipeline.py": {
+        "bytes": 1242,
+        "sha256": "52e3e6def70a3e91aaac025966a24c730b5087bfb2cc9d31e28a2e9c70790467"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/primary_pipeline.py": {
+        "bytes": 6798,
+        "sha256": "f013827099a2ae646fc2ea0f150aa99030202020aa2a8f8b6227e23765dae122"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/production_evidence.py": {
+        "bytes": 31230,
+        "sha256": "11d64959f673b514f2f6ea031eb09f0ef38c400636c32067767e4b7cb624a18c"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/production_score_capture.py": {
+        "bytes": 7040,
+        "sha256": "c184891d7500c1960f76ea0b26ad6a846b7c8bbd97c47f8853ed7d07944dcc0e"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/pythonanywhere_primary_pipeline.py": {
+        "bytes": 637,
+        "sha256": "d6b19f7b0c96c449d59a257fa38565ba5beb7848fa70d267c50283d318f779a1"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/ranker_eval.py": {
+        "bytes": 31148,
+        "sha256": "a7c577ab3b861fb1a663b5028a270309c8cf0a56602a0ee4c97f75d8a4bc8bd6"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/ranker_monitor.py": {
+        "bytes": 44333,
+        "sha256": "d71965ad9af9cff8f001f307fede7fe12951306e177824b9865e7fa94f548b5e"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/ranker_predict.py": {
+        "bytes": 33876,
+        "sha256": "1be4ea8883a144b7ec73c02ad8f685d7ae918835bf3a59dba8bef844b4b84730"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/ranker_strategy_eval.py": {
+        "bytes": 29471,
+        "sha256": "e0d5af1e14fd432f4c0b7b1e2dd329472db648ee4d472fca365fbf21cc050a78"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/research_dataset.py": {
+        "bytes": 11497,
+        "sha256": "c909101a8806233dbf9c4062d1630bd99e89175b0121c534f769969eb239c164"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/research_simulation.py": {
+        "bytes": 11199,
+        "sha256": "4779ed62ab0d49f9a0432a1787b243b0835d5bc8af0fd3e384b9b57092d19b6c"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/research_store.py": {
+        "bytes": 8337,
+        "sha256": "06d1149459beda35f70508cc779ec0c40a3986090e9ec237dbfd5e94dd834825"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/research_strategies.py": {
+        "bytes": 5665,
+        "sha256": "2929fa5caa9b81e7176a2ee7587e25e721940795bb73c26bc38ea736004412fe"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/research_testing.py": {
+        "bytes": 20544,
+        "sha256": "9be4f16263fe78735c7a6e450ef7facf0967be880092c47bd39e0a8cb98e5017"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/run_pipeline.py": {
+        "bytes": 241839,
+        "sha256": "6d8de072a2093403915fef4dfc5d3b1c03033e7b6928a6af0ec94ec72ee3ce7f"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/screener.py": {
+        "bytes": 269218,
+        "sha256": "0b8d1ec4018cc89d47f6ed3ccd5fe5e21524f29513b3159109a26d9b2db3c30d"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/setup_selection.py": {
+        "bytes": 18894,
+        "sha256": "3d374428f2fc9adfb8910215d9e8bf4a08e506a36698e1424bc548b88041ef97"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/signal_handoff.py": {
+        "bytes": 10929,
+        "sha256": "505f7bcd510a684ad7b16356ad180f1665fa92b857a0e45a02f7ba9700871c77"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/stock_price_scope.py": {
+        "bytes": 2505,
+        "sha256": "74936b63519d9875d259c834e8fa420b87705a330b107bb5f31afdac11695b80"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_archive_companions.py": {
+        "bytes": 4006,
+        "sha256": "4c3b89bc100ad87e32559bfe23b9021be0ab75d75498e17899ca4b17c1802c2d"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_archive_identity.py": {
+        "bytes": 3466,
+        "sha256": "ad89676a443869c3abe811dca4b846905cb28c03271eeca311107b249769019c"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_backtest.py": {
+        "bytes": 13410,
+        "sha256": "72fa915e689de2e034aa4940bc85e9838aef13da6b89836f7406c319b78be8d5"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_dashboard.py": {
+        "bytes": 16735,
+        "sha256": "fa48fca4ca6dcccb1a9b83f54a5d66d43a8d5da198fcef0c344f8095659d9ca0"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_execution.py": {
+        "bytes": 29912,
+        "sha256": "50cfc68a08d067e60800b2683d53e51300929e257bc41bdea2bbdee352c32091"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_execution_broker.py": {
+        "bytes": 9340,
+        "sha256": "a483c73882b756b5498fb82af93fa6239106d76a315349ace17894f1e78e32b7"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_execution_engine.py": {
+        "bytes": 27208,
+        "sha256": "e46f80d40e57c4f77326bc24438c9e1b87f95c1a932918e315a6ac545f9ed2b5"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_execution_handoff.py": {
+        "bytes": 4092,
+        "sha256": "b4ec384c45a426a2a8ca51d5efc0b699d3cea2bb31c616fb8f1ec9f7bd166a89"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_execution_runtime.py": {
+        "bytes": 42735,
+        "sha256": "f826d8ea0a2ae6b476e434cb8c741573e75af87b9c416c418cca230286719290"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_execution_store.py": {
+        "bytes": 12216,
+        "sha256": "7519c0af48d2bed7050ed92144d47774e49567c42dccbb123f3ce594eb3d938e"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_library.py": {
+        "bytes": 7308,
+        "sha256": "4a22718710b1531ee51ff9ad5536c99aa07a70a2e5b6c588b984cb4d41b51180"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_market_replay.py": {
+        "bytes": 6788,
+        "sha256": "7a0bd2ac8f766a5b27f00d7e213d00b8eb4c2ab687803133a96aaf5b285d7f0c"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_metrics.py": {
+        "bytes": 7328,
+        "sha256": "5f735c38e6a88ef47545894626dbb738d5c517c99934b153aca49a869501c6a0"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_order_lifecycle.py": {
+        "bytes": 7678,
+        "sha256": "c5bd95fdd284c36a016ad47f2cd7feb6be5e2860822d25b45d213130fe6158a4"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_pipeline.py": {
+        "bytes": 33660,
+        "sha256": "1bc268ac100c380fd63623410f841b328b6c593d2fb037ae2ade5b0eb4190af7"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_pipeline_store.py": {
+        "bytes": 3644,
+        "sha256": "d61fdc7211c931f49d25cf52dabf7f611a58e6c2d5230c9dc45ef8d2c6d5dba0"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_prepared_market.py": {
+        "bytes": 9348,
+        "sha256": "54f46057be0e4b48d9a5ce7d21d6bdc6ddde3b7e215408c5ca2b58f1556a12e2"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_runtime_diagnostics.py": {
+        "bytes": 1335,
+        "sha256": "6115b7af13045370328a0347223751576366778c12c8b1c511e9ee1a6b563e76"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_scanner.py": {
+        "bytes": 27843,
+        "sha256": "7b5f6c2c62b118e73320d8bc270e658a9a26d5690ce792f67084c50c8fdd4248"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/strategy_universe.py": {
+        "bytes": 28635,
+        "sha256": "a16d44cf6c07036f3468d0b726f486d47161038393f481e2792c94e3577eacda"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/swing_patterns.py": {
+        "bytes": 10060,
+        "sha256": "8d8fa48daa829f37624d9baa461148da8b23b57607063e78b8e22a7b5c5c5cdb"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/trade_allocation.py": {
+        "bytes": 39877,
+        "sha256": "cd17cb03e0eb6dee80715392529bcc070bedbfea24d0017cecd893ec9ddb163c"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/trade_disposition.py": {
+        "bytes": 24457,
+        "sha256": "6da399754be973323b6a9f859e1df2306c226de11d22d0d15c1f7b5880e5ae85"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/trade_performance.py": {
+        "bytes": 42481,
+        "sha256": "d40fe11be566f4e1972d3f5d4d4c3309b74b4459d81f80942c9c456b5cc297e9"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/utils/alpaca_account.py": {
+        "bytes": 804,
+        "sha256": "c95689f5a9f85851ef688516066cc11b8416e003e0ed7046eb6b1e896e419e32"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/utils/calendar.py": {
+        "bytes": 3024,
+        "sha256": "dd8053bb29024f30ce7e3d82e6a9f96bc35631fb38a94e8b9c885747792e7683"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/utils/http_alpaca.py": {
+        "bytes": 8292,
+        "sha256": "21433713d72104212cca1f411dec0e82b4ce8154bf267c99f353f63a09f0e066"
+      },
+      "/home/RasPatrick/jbravo_screener/scripts/utils/ml_health_guard.py": {
+        "bytes": 24621,
+        "sha256": "12e70e640f48d977caa946488a2ea5c36724dc6ba648c0eb73e97835197d1b21"
+      }
+    },
+    "remote_root": "/home/RasPatrick/jbravo-research-tools/DASHBOARD_WEB_20261204_024",
+    "schema": "jbravo.web-only-switch.v1",
+    "static_mappings": [],
+    "task_writes": 0,
+    "wsgi_after": {
+      "bytes": 3839,
+      "sha256": "f06f4e34d88fd4635dd4ac108e4cbc0a7bf9670d8ea226f51ebb067c14869ebd"
+    },
+    "wsgi_before": {
+      "bytes": 3839,
+      "sha256": "31a3bd23394f018fa12d1ff6aa1b6c290fd57d5b7a90431773ef5f8611fd51de"
+    },
+    "wsgi_path": "/var/www/raspatrick_pythonanywhere_com_wsgi.py"
+  },
+  "prior_qualifications": [
+    {
+      "packet": "001",
+      "reason": "pytest_write_guard_before_tests",
+      "status": "FAILED_NO_RETRY"
+    },
+    {
+      "packet": "002",
+      "reason": "pytest_write_guard_before_tests",
+      "status": "FAILED_NO_RETRY"
+    },
+    {
+      "packet": "003",
+      "reason": "one_selector_test_imported_preserved_native_module_instead_of_candidate; 114 passed and new nested-path test failed",
+      "status": "FAILED_NO_RETRY"
+    },
+    {
+      "packet": "004",
+      "reason": "115 passed; native source contract verified; fixture expected physical log path instead of provider file URL",
+      "status": "FAILED_NO_RETRY"
+    },
+    {
+      "packet": "005",
+      "reason": "final complete qualification; all claims consumed forever",
+      "status": "HOSTED_DASHBOARD_EXECUTOR_RECOGNITION_QUALIFIED"
+    }
+  ],
+  "production_dispatch_claim_created": false,
+  "public_before_approval": {
+    "checked_at": "2026-12-04T18:46:31.974652+00:00",
+    "requests": [
+      {
+        "bytes": 504,
+        "endpoint": "/",
+        "http": 200,
+        "sha256": "8dbe6f184971bf445da696e4fae9ed7e7599a7c4b0885d8ab9cae47d97f20bee"
+      },
+      {
+        "bytes": 1063,
+        "endpoint": "/api/execute/summary",
+        "execution_schedule": {
+          "cancellation_deadline": null,
+          "cancellation_deadline_status": "unknown",
+          "cancellation_policy": null,
+          "command_sha256": null,
+          "entry_close_at": null,
+          "entry_end_local": null,
+          "entry_open_at": null,
+          "entry_source_sha256": null,
+          "entry_start_local": null,
+          "in_window": null,
+          "launcher_sha256": null,
+          "legacy_cancel_after_min": null,
+          "legacy_cancel_after_min_is_deadline": false,
+          "lifecycle_owner": null,
+          "lifecycle_source_sha256": null,
+          "observed_at": "2026-12-04T18:46:33.839556+00:00",
+          "reason": "active_scheduled_contract_unverified",
+          "session_date": null,
+          "session_status": "unknown",
+          "source": "provider_task_and_pinned_entry_contract",
+          "status": "unknown",
+          "submission_window_seconds": null,
+          "task_id": null,
+          "timezone": null
+        },
+        "http": 200,
+        "sha256": "b40e5d82f6184b883fcb80e001b1e21360eb5ed7cd5565d4d178295997283a6d"
+      },
+      {
+        "bytes": 1398,
+        "endpoint": "/api/execute/task",
+        "http": 200,
+        "projection": {
+          "finished_utc": "2026-11-23T09:00:02.658974+00:00",
+          "last_scheduled_attempt": {
+            "duration_seconds": null,
+            "evidence_kind": "operational_diagnostic_artifacts",
+            "failure_code": "scheduled_log_missing_or_invalid",
+            "financial_readiness": "not_established_by_process_receipts",
+            "finished_utc": null,
+            "ok": false,
+            "orders_submitted": null,
+            "rc": null,
+            "reason_code": null,
+            "release_attribution": "unverified_historical_attempt",
+            "source": "pythonanywhere_schedule_log",
+            "stage_rcs": {},
+            "started_utc": null,
+            "status": "UNAVAILABLE",
+            "task_id": null
+          },
+          "ok": true,
+          "rc": 0,
+          "run_id": "d4579a13adf24936a2cb4680b05da489",
+          "source": "executor_receipt",
+          "status": "STALE"
+        },
+        "sha256": "01996654c4be5b6bd13c530927255737473b89eb6749420459ff1c4b2e85c731"
+      },
+      {
+        "bytes": 551,
+        "endpoint": "/api/pipeline/task",
+        "http": 200,
+        "projection": {
+          "finished_utc": "2026-12-04T03:46:17.070541+00:00",
+          "last_scheduled_attempt": null,
+          "ok": true,
+          "rc": 0,
+          "run_id": "00cabde2089f4819b85c3a532a6aff7b",
+          "source": "primary_receipt",
+          "status": "COMPLETED"
+        },
+        "sha256": "81a44b7cdbf2671af585dcc67e43e9d0e005943de97fb44ccfaacf85a2f60cbc"
+      },
+      {
+        "bytes": 6399,
+        "endpoint": "/api/screener/candidates",
+        "http": 200,
+        "projection": {
+          "entry_block_reason": "execution_premarket_preparation_expired",
+          "entry_ready": false,
+          "paper_only": true,
+          "rows_final": 1,
+          "selection_ready": true,
+          "source": "postgres",
+          "source_detail": "unified_strategy_screen:BEST_SETUPS"
+        },
+        "sha256": "678359a86f639d407e545840daa7836a7f69c80dd773fa44c58a4a7759cadacf"
+      }
+    ]
+  },
+  "schema": "jbravo.dashboard-executor-deployment-review.v1",
+  "status": "QUALIFIED_AWAITING_OWNER_APPROVAL_NOT_DEPLOYED",
+  "task_projections": {
+    "always_on": {
+      "281101": {
+        "command_sha256": "1f31ae4b2d3c789da6a5fadf89f64bcd720b3496d1de57666ca0f8d08db03b88",
+        "description": "JBravo strategy-only monitor STRATEGY_MONITOR_20261107_004",
+        "enabled": true,
+        "id": 281101
+      }
+    },
+    "schedule": {
+      "1568725": {
+        "command_sha256": "6beac2dabe0012dc9e01bdb986575d326223cadf3629fda25f23d4e2392b89c1",
+        "description": "JBravo full pipeline producer",
+        "enabled": true,
+        "hour": 1,
+        "id": 1568725,
+        "interval": "daily",
+        "minute": 20
+      },
+      "1568726": {
+        "command_sha256": "d351ffad9f46cbff3276c4b7d4d555d649e4f2770bfcba3ed6bc4c8603e3684b",
+        "description": "JBravo primary pipeline",
+        "enabled": true,
+        "hour": 3,
+        "id": 1568726,
+        "interval": "daily",
+        "minute": 45
+      },
+      "1569544": {
+        "command_sha256": "8e6d36807c5696d9e1c0e37404887bbeea8709f1ae1f1c1a4ab45d9b4bb0b1f6",
+        "description": "JBravo paper execute trades - 04:00 New York",
+        "enabled": true,
+        "hour": 7,
+        "id": 1569544,
+        "interval": "daily",
+        "minute": 55
+      },
+      "1570763": {
+        "command_sha256": "8c2d0186c790eebb517a108241c2dc07193e47647bdc3b063260a7ded635fa0e",
+        "description": "JBravo paper data fill linkage (GET-only, no orders)",
+        "enabled": true,
+        "hour": null,
+        "id": 1570763,
+        "interval": "hourly",
+        "minute": 15
+      },
+      "1596920": {
+        "command_sha256": "b9e7662347a40dd1d7723a37fa8eaf76a64c9dc0d9c385df4d23de3766567a93",
+        "description": "JBravo Webull sandbox first-minute probe (2026-11-23 only)",
+        "enabled": true,
+        "hour": 8,
+        "id": 1596920,
+        "interval": "daily",
+        "minute": 59
+      },
+      "1600073": {
+        "command_sha256": "cfe207f0e63d86f286ec7146b6694d34eed46cf4968a92712dfcde2dc7751104",
+        "description": "JBravo Webull regular close probe 20261123",
+        "enabled": true,
+        "hour": 1,
+        "id": 1600073,
+        "interval": "daily",
+        "minute": 16
+      },
+      "1600812": {
+        "command_sha256": "7865dc7942ea62c7045c7a4a4d944912cc309cedaf9e3a799914e5ccdc37a792",
+        "description": "JBravo independent storage refresh twice daily UTC",
+        "enabled": true,
+        "hour": null,
+        "id": 1600812,
+        "interval": "hourly",
+        "minute": 40
+      },
+      "1602329": {
+        "command_sha256": "4d4cab94336482080dff3b4d045ce175dc35c675c3c612ec85d5ea4e121cbd4b",
+        "description": "JBravo Hourly V2 read-only qualification 13d6bde9",
+        "enabled": false,
+        "hour": 17,
+        "id": 1602329,
+        "interval": "daily",
+        "minute": 38
+      },
+      "1605086": {
+        "command_sha256": "04e3a32f1b60a24532e7b105179441ae317d518013e8a4d686bd55bb220e0291",
+        "description": "JBravo Hourly lock-first qualification one-off 9028c0a3",
+        "enabled": false,
+        "hour": 20,
+        "id": 1605086,
+        "interval": "daily",
+        "minute": 23
+      },
+      "1606145": {
+        "command_sha256": "0c4356f5c359e452ca047fd552ec66a61445b4c8e765c598ccd5dca1d8865401",
+        "description": "JBravo Hourly 0775 read-only one-off 217e5397",
+        "enabled": false,
+        "hour": 14,
+        "id": 1606145,
+        "interval": "daily",
+        "minute": 48
+      },
+      "1606172": {
+        "command_sha256": "98db2ed0d0868c6771a7722d97d111bddabc0c8ad04d39a475cb09c5658288a8",
+        "description": "JBravo IEX metadata read-only f3890b37",
+        "enabled": false,
+        "hour": 15,
+        "id": 1606172,
+        "interval": "daily",
+        "minute": 4
+      },
+      "1606232": {
+        "command_sha256": "1194444881ae7823ec41c08ef35c35c377f46cafa69dba11dfa24f5c1468779c",
+        "description": "JBravo isolated installer target 20261126-01",
+        "enabled": false,
+        "hour": 23,
+        "id": 1606232,
+        "interval": "daily",
+        "minute": 59
+      },
+      "1606237": {
+        "command_sha256": "5b7864a292a3c888df486db4a72fdbcb3e6f86a35100ab578b425cf3e9e060eb",
+        "description": "JBravo isolated installer controller d50fef87",
+        "enabled": false,
+        "hour": 15,
+        "id": 1606237,
+        "interval": "daily",
+        "minute": 32
+      },
+      "1606247": {
+        "command_sha256": "1d7b6991eafaf4b8848931738245bd56b63ebd61478f842222e2d2cdc28d26e7",
+        "description": "JBravo isolated installer controller 3d6bd8e7",
+        "enabled": false,
+        "hour": 15,
+        "id": 1606247,
+        "interval": "daily",
+        "minute": 37
+      },
+      "1606253": {
+        "command_sha256": "ef7da054820dadb63bd7eb0fbee3f231a89ba8b4582d0b23777c38740f40d4d0",
+        "description": "JBravo isolated installer controller fa703160",
+        "enabled": false,
+        "hour": 15,
+        "id": 1606253,
+        "interval": "daily",
+        "minute": 42
+      },
+      "1606264": {
+        "command_sha256": "52800075cfbc603f114d06f8197d4d9887ccf829a82d054698b83ebcc9758e2e",
+        "description": "JBravo recurring Hourly qualification fc4fb4b4",
+        "enabled": false,
+        "hour": 15,
+        "id": 1606264,
+        "interval": "daily",
+        "minute": 58
+      },
+      "1606928": {
+        "command_sha256": "aae99473e67625f8c40a85f3ecfa353124a1e1e23e59978faa32ed8965d01c06",
+        "description": "JBravo Hourly earlier pilot 84977c2d",
+        "enabled": false,
+        "hour": 2,
+        "id": 1606928,
+        "interval": "daily",
+        "minute": 45
+      },
+      "1607016": {
+        "command_sha256": "9c59f3b2639c7dad295a3da8dcfa6fa906de67b0065c331ed7ebe4b56cd29f3b",
+        "description": "JBravo Hourly qualification 0fe74659",
+        "enabled": false,
+        "hour": 5,
+        "id": 1607016,
+        "interval": "daily",
+        "minute": 10
+      },
+      "1608418": {
+        "command_sha256": "6a9631f164f2f6965fcc8e916d4db0f4cda3b56309552b4ba149a7b83ab9450e",
+        "description": "JBravo Hourly qualification 76566fc9",
+        "enabled": false,
+        "hour": 1,
+        "id": 1608418,
+        "interval": "daily",
+        "minute": 31
+      },
+      "1609406": {
+        "command_sha256": "6f58d270656db57ec501a9f59bcabb791671541fe7acaaa37a60b257a664f5eb",
+        "description": "JBravo Hourly qualification 2d74844c",
+        "enabled": false,
+        "hour": 18,
+        "id": 1609406,
+        "interval": "daily",
+        "minute": 8
+      },
+      "1611556": {
+        "command_sha256": "38d26db8c1424a9604ff02d2182a22d648034fd44bbb12f59081d650126bd733",
+        "description": "JBravo isolated Producer lock bd488097",
+        "enabled": false,
+        "hour": 2,
+        "id": 1611556,
+        "interval": "daily",
+        "minute": 44
+      },
+      "1611561": {
+        "command_sha256": "88e63772b08a9c72cb3e9cf53ddd4afbbbffe80a317e74237e61c7e66a2595be",
+        "description": "JBravo Hourly qualification 8230393c",
+        "enabled": false,
+        "hour": 2,
+        "id": 1611561,
+        "interval": "daily",
+        "minute": 51
+      },
+      "1614460": {
+        "command_sha256": "1c022ff59e703d6d1e43442c39a3e08a65c3f0bce74c81f329929f85e411ac7b",
+        "description": "JBravo isolated rollback standby 5f22f5a0",
+        "enabled": false,
+        "hour": 8,
+        "id": 1614460,
+        "interval": "daily",
+        "minute": 40
+      },
+      "1615131": {
+        "command_sha256": "ae78d0b69e98ee99dc9ec6c952e08c71f6d5feacf9afc476948210bdfcfc7f0f",
+        "description": "JBravo isolated rollback standby 2576b09e",
+        "enabled": false,
+        "hour": 8,
+        "id": 1615131,
+        "interval": "daily",
+        "minute": 54
+      },
+      "1615474": {
+        "command_sha256": "95d25e4bc7eb1e3bd5a4a3ed9fdb49adfd3fe4b461dccc74bbb52e17081502d3",
+        "description": "JBravo isolated fallback qualification cb122346",
+        "enabled": false,
+        "hour": 4,
+        "id": 1615474,
+        "interval": "daily",
+        "minute": 35
+      },
+      "1615479": {
+        "command_sha256": "fb3a9b5a0191001a30603613b44fcc4b708458e35691b9d6510e26141f55e4c8",
+        "description": "JBravo Hourly qualification a6ae361d",
+        "enabled": false,
+        "hour": 13,
+        "id": 1615479,
+        "interval": "daily",
+        "minute": 30
+      },
+      "1616669": {
+        "command_sha256": "df8b204e16c37ee0a332cf5747e19bce8421f00937a224d375990f5519e6b1b8",
+        "description": "JBravo isolated fallback qualification 3810db5e",
+        "enabled": false,
+        "hour": 6,
+        "id": 1616669,
+        "interval": "daily",
+        "minute": 0
+      },
+      "1617131": {
+        "command_sha256": "f1dc7a88a412d3a3b6e7d33d2505ca0c2d663b6072bd1dac0874ab78743cd361",
+        "description": "JBravo read-only rollback qualification aa27128b",
+        "enabled": false,
+        "hour": 13,
+        "id": 1617131,
+        "interval": "daily",
+        "minute": 32
+      },
+      "1617145": {
+        "command_sha256": "8e5940f8290c72278641767768aaf1a7db785ee8ffa81ab1c823fdf849ecacec",
+        "description": "JBravo isolated review stage f9e15279",
+        "enabled": false,
+        "hour": 13,
+        "id": 1617145,
+        "interval": "daily",
+        "minute": 46
+      },
+      "1617146": {
+        "command_sha256": "8b2bc46692f9f7f0d5fba502876f050428ca504de5ff04fbaf90a796c85c5aaf",
+        "description": "JBravo read-only ownership detail 57cef347",
+        "enabled": false,
+        "hour": 13,
+        "id": 1617146,
+        "interval": "daily",
+        "minute": 50
+      },
+      "1617151": {
+        "command_sha256": "b24726b8dbbcbffca1dd13e9698c3fdff44609c54524a5fca437f89ba4ed254c",
+        "description": "JBravo read-only rollback qualification f92d4a9a",
+        "enabled": false,
+        "hour": 14,
+        "id": 1617151,
+        "interval": "daily",
+        "minute": 4
+      },
+      "1617156": {
+        "command_sha256": "d0d5db26886dc0c63fa07f2451de08bffd84f231bff87179fb5b8935ed8968c7",
+        "description": "JBravo Hourly qualification e24aeebf",
+        "enabled": false,
+        "hour": 14,
+        "id": 1617156,
+        "interval": "daily",
+        "minute": 11
+      },
+      "1617172": {
+        "command_sha256": "f4bb6068f3ce8ce5c85afd94a14298e17778cb8b77c5711eb9f2a52a1153d836",
+        "description": "JBravo read-only rollback qualification 7a3fc9b7",
+        "enabled": false,
+        "hour": 14,
+        "id": 1617172,
+        "interval": "daily",
+        "minute": 13
+      },
+      "1617194": {
+        "command_sha256": "588e08ca5d12c5c53fb003ef0b7af884ae8587ed9cd4c4035a4a9a0377d04041",
+        "description": "JBravo isolated PTCT settlement 06ad9949",
+        "enabled": false,
+        "hour": 14,
+        "id": 1617194,
+        "interval": "daily",
+        "minute": 30
+      },
+      "1617197": {
+        "command_sha256": "b34fc4cdff7d0f777ec3edf2ed43b3c4d1692554ee6e3d5dee7b1fc677d15cbe",
+        "description": "JBravo historical rollback baseline 62fb210e",
+        "enabled": false,
+        "hour": 14,
+        "id": 1617197,
+        "interval": "daily",
+        "minute": 33
+      },
+      "1617202": {
+        "command_sha256": "ebee6da0667d0b80498113c40650c7a5ed70711aaf4b1385103436f48c20bffe",
+        "description": "JBravo isolated PTCT settlement 825f1d12",
+        "enabled": false,
+        "hour": 14,
+        "id": 1617202,
+        "interval": "daily",
+        "minute": 38
+      },
+      "1617221": {
+        "command_sha256": "53c53ee3be30b06a392495158b42ea46cbf1c00055b85a58eb2d3fdbb7d617fe",
+        "description": "JBravo historical rollback baseline 17f47720",
+        "enabled": false,
+        "hour": 14,
+        "id": 1617221,
+        "interval": "daily",
+        "minute": 55
+      },
+      "1617232": {
+        "command_sha256": "bcb264aeaf3e9de8b38958de86018ee2b62e4f94ecab3bd98f85437f5f34b82b",
+        "description": "JBravo historical rollback baseline 5137edf7",
+        "enabled": false,
+        "hour": 15,
+        "id": 1617232,
+        "interval": "daily",
+        "minute": 4
+      },
+      "1617247": {
+        "command_sha256": "bb6efd86c543fa9c7dc753bda04810531bcbba84b135bc53504bac53aa4f1080",
+        "description": "JBravo historical rollback baseline a97549c3",
+        "enabled": false,
+        "hour": 15,
+        "id": 1617247,
+        "interval": "daily",
+        "minute": 14
+      },
+      "1617279": {
+        "command_sha256": "c34c5a95370e79b40975cb9f06baf035360f5e0fa228ee7a621d8f53d6e35c25",
+        "description": "JBravo isolated private support staging 3b161a60",
+        "enabled": false,
+        "hour": 15,
+        "id": 1617279,
+        "interval": "daily",
+        "minute": 36
+      },
+      "1617291": {
+        "command_sha256": "8007484f035b627c5ac885aff6e796683b4f0e5f4abb3731f9f386865eefd326",
+        "description": "JBravo recovery route catalog review 90f0bcd7",
+        "enabled": false,
+        "hour": 15,
+        "id": 1617291,
+        "interval": "daily",
+        "minute": 48
+      },
+      "1617300": {
+        "command_sha256": "d0362795fb384a76182b28943bf4d032161699fe01dae350af8df09182896867",
+        "description": "JBravo isolated recovery snapshot write 368ead17",
+        "enabled": false,
+        "hour": 15,
+        "id": 1617300,
+        "interval": "daily",
+        "minute": 54
+      },
+      "1617312": {
+        "command_sha256": "4c8afe7a57a51be99555ef2609233f93dd4f4cbed5e6e2455b9fba5eece2d76e",
+        "description": "JBravo isolated recovery snapshot read 9301069a",
+        "enabled": false,
+        "hour": 16,
+        "id": 1617312,
+        "interval": "daily",
+        "minute": 3
+      },
+      "1617332": {
+        "command_sha256": "aafc2fa63a34609b15c8375e31461ed8aef60f94a831f4d67a252f0c893b2c0a",
+        "description": "JBravo isolated snapshot admission 2d237fba",
+        "enabled": false,
+        "hour": 16,
+        "id": 1617332,
+        "interval": "daily",
+        "minute": 23
+      },
+      "1617333": {
+        "command_sha256": "68da113888313bdfc666e34c71f599d1edc4bcc56bf2ce986f3e59cd2f7a277b",
+        "description": "JBravo isolated snapshot admission 8ae0a6b1",
+        "enabled": false,
+        "hour": 16,
+        "id": 1617333,
+        "interval": "daily",
+        "minute": 23
+      },
+      "1617347": {
+        "command_sha256": "f57fd447d69e02b588f65af7b9937a98c41529bb57a3012274d9f109d6cf1a1b",
+        "description": "JBravo isolated snapshot admission 4e8324f8",
+        "enabled": false,
+        "hour": 16,
+        "id": 1617347,
+        "interval": "daily",
+        "minute": 34
+      },
+      "1617369": {
+        "command_sha256": "356b111db8e8a6adf8cf0d16760e870aca6df788170a142bf9b4a9f3f1dd14d9",
+        "description": "JBravo isolated snapshot admission aeb1feac",
+        "enabled": false,
+        "hour": 16,
+        "id": 1617369,
+        "interval": "daily",
+        "minute": 43
+      },
+      "1617384": {
+        "command_sha256": "1bfb7071d6f1ef64212ea3ad599ce09b822066c17bc7974d7e439331490de69c",
+        "description": "JBravo isolated snapshot admission 1979728c",
+        "enabled": false,
+        "hour": 16,
+        "id": 1617384,
+        "interval": "daily",
+        "minute": 50
+      },
+      "1617397": {
+        "command_sha256": "b36ab5ccd78ca7688dd3e8392d0ce38ec2bbe4de20992f5d3f81872f91862725",
+        "description": "JBravo isolated Dec 3 recovery build d347463f",
+        "enabled": false,
+        "hour": 4,
+        "id": 1617397,
+        "interval": "daily",
+        "minute": 10
+      },
+      "1618627": {
+        "command_sha256": "d0b028b7c5f736b640cafe865de00216f40e29dda079111778632046979e684f",
+        "description": "JBravo Hourly qualification c735ef5e",
+        "enabled": false,
+        "hour": 14,
+        "id": 1618627,
+        "interval": "daily",
+        "minute": 10
+      }
+    }
+  }
+}
