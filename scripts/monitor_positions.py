@@ -47,6 +47,7 @@ from scripts.position_accounting import (
     _positive_accounting_number, _accounted_exit_ids, _position_closure_record,
     position_frame, position_csv_lock,
 )
+from scripts.stock_price_scope import EXECUTION_FEEDS, current_day_reference
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import logging
@@ -1499,20 +1500,31 @@ def get_latest_trade_prices(symbols: list[str]) -> dict[str, float]:
         logger.error("LIVE_PRICE_FAIL err=data_client_unavailable")
         increment_metric("live_price_fail")
         return {}
-    feed = _alpaca_data_feed()
+    feed = _alpaca_data_feed() or "iex"
+    if feed not in EXECUTION_FEEDS:
+        logger.error("LIVE_PRICE_FAIL err=unsupported_execution_feed")
+        increment_metric("live_price_fail")
+        return {}
     try:
         if feed:
             request = StockLatestTradeRequest(symbol_or_symbols=symbols, feed=feed)
         else:
             request = StockLatestTradeRequest(symbol_or_symbols=symbols)
         latest_trades = data_client.get_stock_latest_trade(request) or {}
+        observed = datetime.now(timezone.utc)
         prices: dict[str, float] = {}
         for symbol, trade in latest_trades.items():
+            if symbol not in symbols or not current_day_reference(
+                getattr(trade, "timestamp", None), feed=feed, observed=observed
+            ):
+                continue
             price = getattr(trade, "price", None)
             if price is None:
                 continue
             try:
-                prices[str(symbol)] = float(price)
+                parsed = float(price)
+                if math.isfinite(parsed) and parsed > 0:
+                    prices[str(symbol)] = parsed
             except (TypeError, ValueError):
                 continue
         missing = max(0, len(symbols) - len(prices))

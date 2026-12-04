@@ -4,6 +4,8 @@ import requests
 from scripts.utils.http_alpaca import fetch_bars_http
 from scripts.utils.normalize import BARS_COLUMNS, to_bars_df
 
+pytestmark = pytest.mark.alpaca_optional
+
 
 @pytest.mark.alpaca_optional
 def test_market_data_host(monkeypatch):

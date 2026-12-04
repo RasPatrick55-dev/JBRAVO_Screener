@@ -38,6 +38,7 @@ from scripts import executor_health
 from scripts import activity_ingestion_checkpoint as ingestion_checkpoint
 from scripts.utils.champion_config import champion_execution_overrides, load_latest_champion
 from scripts.utils.env import load_env
+from scripts.stock_price_scope import EXECUTION_FEEDS, current_day_reference
 from utils.alerts import send_alert
 from utils.env import (
     AlpacaCredentialsError,
@@ -1554,6 +1555,9 @@ def _record_auth_error(
 
 def _fetch_latest_close_from_alpaca(symbol: str) -> Optional[float]:
     api_key, api_secret, _, feed = get_alpaca_creds()
+    feed = str(feed or "iex").strip().lower()
+    if feed not in EXECUTION_FEEDS:
+        return None
     if not api_key or not api_secret:
         return None
     base_url = None
@@ -1598,11 +1602,16 @@ def _fetch_latest_close_from_alpaca(symbol: str) -> Optional[float]:
         return None
     bar = payload.get("bar")
     if isinstance(bar, Mapping):
+        # Latest bars are minute bars, timestamped at the minute's start.
+        if not current_day_reference(bar.get("t") or bar.get("timestamp"),
+                feed=feed, observed=_ny_now(), max_age_seconds=120):
+            return None
         close_value = bar.get("c") if "c" in bar else bar.get("close")
         if close_value is None:
             return None
         try:
-            return float(close_value)
+            price = float(close_value)
+            return price if math.isfinite(price) and price > 0 else None
         except (TypeError, ValueError):
             return None
     return None
@@ -1610,6 +1619,9 @@ def _fetch_latest_close_from_alpaca(symbol: str) -> Optional[float]:
 
 def _fetch_prevclose_snapshot(symbol: str) -> Optional[float]:
     api_key, api_secret, _, feed = get_alpaca_creds()
+    feed = str(feed or "iex").strip().lower()
+    if feed not in EXECUTION_FEEDS:
+        return None
     if not api_key or not api_secret:
         return None
     base_url = None
@@ -1665,6 +1677,9 @@ def _fetch_prevclose_snapshot(symbol: str) -> Optional[float]:
 
 def _fetch_prev_close_from_alpaca(symbol: str) -> Optional[float]:
     api_key, api_secret, _, feed = get_alpaca_creds()
+    feed = str(feed or "iex").strip().lower()
+    if feed not in EXECUTION_FEEDS:
+        return None
     if not api_key or not api_secret:
         return None
     base_url = None
@@ -1732,7 +1747,9 @@ def _fetch_latest_quote_from_alpaca(
         "APCA-API-KEY-ID": api_key,
         "APCA-API-SECRET-KEY": api_secret,
     }
-    resolved_feed = feed or default_feed
+    resolved_feed = str(feed or default_feed or "iex").strip().lower()
+    if resolved_feed not in EXECUTION_FEEDS:
+        return {}
     params: Dict[str, str] = {}
     if resolved_feed:
         params["feed"] = str(resolved_feed)
@@ -1780,6 +1797,10 @@ def _fetch_latest_quote_from_alpaca(
     bid = _as_float(quote.get("bp") if "bp" in quote else quote.get("bid_price"))
     ts = quote.get("t") or quote.get("timestamp")
     resolved = params.get("feed") or payload.get("feed")
+    if (not current_day_reference(ts, feed=resolved, observed=_ny_now()) or
+            ask is None or bid is None or not math.isfinite(ask) or
+            not math.isfinite(bid) or not 0 < bid <= ask):
+        return {}
     snapshot: Dict[str, Optional[float | str]] = {
         "ask": ask,
         "bid": bid,
@@ -1807,7 +1828,9 @@ def _fetch_latest_trade_from_alpaca(
         "APCA-API-KEY-ID": api_key,
         "APCA-API-SECRET-KEY": api_secret,
     }
-    resolved_feed = feed or default_feed
+    resolved_feed = str(feed or default_feed or "iex").strip().lower()
+    if resolved_feed not in EXECUTION_FEEDS:
+        return {}
     params: Dict[str, str] = {}
     if resolved_feed:
         params["feed"] = str(resolved_feed)
@@ -1854,15 +1877,22 @@ def _fetch_latest_trade_from_alpaca(
     price = _as_float(trade.get("p") if "p" in trade else trade.get("price"))
     ts = trade.get("t") or trade.get("timestamp")
     resolved = params.get("feed") or payload.get("feed")
+    if (not current_day_reference(ts, feed=resolved, observed=_ny_now()) or
+            price is None or not math.isfinite(price) or price <= 0):
+        return {}
     return {"price": price, "timestamp": ts, "feed": resolved}
 
 
 def _fetch_latest_daily_bars(symbols: Sequence[str]) -> Dict[str, Dict[str, Optional[float]]]:
+    """Legacy enrichment from latest minute bars, never authoritative daily bars."""
     unique = sorted({str(symbol).upper() for symbol in symbols if str(symbol).strip()})
     if not unique:
         return {}
 
     api_key, api_secret, _, feed = get_alpaca_creds()
+    feed = str(feed or "iex").strip().lower()
+    if feed not in EXECUTION_FEEDS:
+        return {}
     if not api_key or not api_secret:
         return {}
 
@@ -1878,7 +1908,7 @@ def _fetch_latest_daily_bars(symbols: Sequence[str]) -> Dict[str, Dict[str, Opti
         "APCA-API-KEY-ID": api_key,
         "APCA-API-SECRET-KEY": api_secret,
     }
-    params: Dict[str, str] = {"symbols": ",".join(unique), "timeframe": "1Day"}
+    params: Dict[str, str] = {"symbols": ",".join(unique)}
     if feed:
         params["feed"] = str(feed)
     log_info("alpaca.bars_latest", symbols=len(unique))
@@ -1911,6 +1941,9 @@ def _fetch_latest_daily_bars(symbols: Sequence[str]) -> Dict[str, Dict[str, Opti
             entry = bars.get(symbol) or bars.get(symbol.lower()) or bars.get(symbol.upper())
             if not isinstance(entry, Mapping):
                 continue
+            if not current_day_reference(entry.get("t") or entry.get("timestamp"),
+                    feed=feed, observed=_ny_now(), max_age_seconds=120):
+                continue
             close_value = entry.get("c") if "c" in entry else entry.get("close")
             volume_value = entry.get("v") if "v" in entry else entry.get("volume")
             close: Optional[float]
@@ -1923,7 +1956,9 @@ def _fetch_latest_daily_bars(symbols: Sequence[str]) -> Dict[str, Dict[str, Opti
                 volume = float(volume_value) if volume_value is not None else None
             except (TypeError, ValueError):
                 volume = None
-            results[symbol] = {"close": close, "volume": volume, "source": "alpaca"}
+            if close is not None and math.isfinite(close) and close > 0:
+                volume = volume if volume is not None and math.isfinite(volume) and volume >= 0 else None
+                results[symbol] = {"close": close, "volume": volume, "source": "alpaca"}
     return results
 
 
@@ -3869,12 +3904,14 @@ class TradeExecutor:
             message = f"any window ({market_label})"
 
         if not allowed and clock is not None and resolved_window in {"premarket", "regular"}:
-            # When Alpaca reports the venue open, treat it as authoritative for overrides.
+            # Broker venue availability cannot extend JBravo's local session
+            # bounds, including when NMS/SIP adds overnight coverage.
             if (
                 resolved_window == "premarket"
                 and self.config.extended_hours
                 and clock_is_open
-                and not within_regular
+                and within_premarket
+                and ny_within_premarket
             ):
                 allowed = True
                 message = f"premarket window open ({market_label})"

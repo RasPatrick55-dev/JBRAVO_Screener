@@ -945,11 +945,14 @@ class CallerTests(Fixture):
         docs = (SOURCE / 'docs/reference/cli_reference.md').read_text(encoding='utf-8')
         section = docs.split('## `python -m scripts.execute_trades --help`', 1)[1]
         text = section.split('```text\n', 1)[1].split('```', 1)[0]
-        # Python 3.13 prints a shared metavar once for these two aliases. Preserve
-        # all other wording/values; this is formatting, not a relaxed CLI contract.
+        # Python 3.13 prints the alias metavar once and omits BooleanOptionalAction's
+        # appended default. Pin that default explicitly before normalizing the
+        # Python 3.10 suffix, preserving the CLI's values and all other wording.
+        self.assertIs(self.mod.ExecutorConfig.disable_open_position_cap, True)
         def alias_format(value):
             return value.replace('--market-tz MARKET_TIMEZONE, --market-timezone MARKET_TIMEZONE',
-                                 '--market-tz, --market-timezone MARKET_TIMEZONE').rstrip()
+                                 '--market-tz, --market-timezone MARKET_TIMEZONE').replace(
+                                     'blocker (default: True)\n', 'blocker\n').rstrip()
         self.assertEqual(alias_format(text), alias_format(out.getvalue()))
 
     def test_buy_gate_failure_produces_unsuccessful_actual_caller_outcome(self):
