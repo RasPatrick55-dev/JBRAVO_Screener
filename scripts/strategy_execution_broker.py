@@ -9,6 +9,7 @@ import re
 from scripts.strategy_backtest import require
 from scripts.strategy_execution import after_hours_reference,number,utc,NY
 from scripts.executor_health import is_paper_endpoint
+from scripts.stock_price_scope import current_day_reference
 
 PAPER='https://paper-api.alpaca.markets'
 DATA='https://data.alpaca.markets'
@@ -145,6 +146,8 @@ class PaperBroker:
             stamp=utc(quote['t'])
             require(stamp<=observed+timedelta(seconds=1) and
                 (observed-stamp).total_seconds()<=60,'strategy_quote_stale_or_future')
+            require(current_day_reference(stamp,feed=self.quote_feed,observed=observed),
+                    'strategy_quote_outside_day_session')
             bid,ask=number(quote['bp'],positive=True),number(quote['ap'],positive=True)
             require(bid<=ask,'strategy_quote_crossed')
             result[symbol]=dict(bid=str(bid),ask=str(ask),timestamp=stamp.isoformat(),

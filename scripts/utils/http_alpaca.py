@@ -5,11 +5,12 @@ from __future__ import annotations
 import logging
 import os
 import time
-from typing import Dict, Iterable, List, Tuple
+from typing import Any, Dict, Iterable, List, Tuple
 
 import requests
 
 from utils.env import AlpacaUnauthorizedError
+from scripts.stock_price_scope import iex_fallback_window
 
 LOG = logging.getLogger(__name__)
 
@@ -84,13 +85,16 @@ def fetch_bars_http(
     adjustment: str = "raw",
     per_page: int = 10000,
     verify_hook=None,
-) -> Tuple[List[dict], Dict[str, int]]:
+) -> Tuple[List[dict], Dict[str, Any]]:
     """Fetch daily bars for ``symbols`` via Alpaca's HTTP API.
 
     The client issues batched requests, following pagination tokens until
     exhaustion. A light-weight rate limiter targets ~3-4 requests per second.
     When a 429 response is observed the client backs off exponentially before
     retrying. HTTP 404 responses mark every symbol in the batch as a miss.
+    SIP entitlement fallback is restricted to the first request of a bounded
+    daytime minute-bar interval. Never carry SIP pagination tokens to IEX or
+    silently discard overnight coverage from daily/multi-day requests.
     """
 
     base = (os.getenv("APCA_DATA_API_BASE_URL") or "https://data.alpaca.markets").rstrip("/")
@@ -101,7 +105,7 @@ def fetch_bars_http(
     }
 
     rows: List[dict] = []
-    stats: Dict[str, int] = {
+    stats: Dict[str, Any] = {
         "requests": 0,
         "rows": 0,
         "rate_limit_hits": 0,
@@ -116,6 +120,9 @@ def fetch_bars_http(
     last_call: List[float] = []
 
     active_feed = (feed or "iex").strip().lower() or "iex"
+    if active_feed == "overnight":
+        raise ValueError("overnight is a latest-data feed; historical overnight bars require boats")
+    stats.update(requested_feed=active_feed, feed=active_feed, feed_fallback=False)
     active_adjustment = (adjustment or "raw").strip().lower() or "raw"
     if active_adjustment not in {"raw", "split", "dividend", "all"}:
         active_adjustment = "raw"
@@ -147,21 +154,25 @@ def fetch_bars_http(
             stats["requests"] += 1
 
             if resp.status_code in (401, 403):
-                endpoint = str(getattr(resp.request, "path_url", "/v2/stocks/bars") or "")
+                endpoint = str(getattr(getattr(resp, "request", None), "path_url", "/v2/stocks/bars") or "")
                 endpoint = endpoint.split("?", 1)[0] or "/v2/stocks/bars"
-                # SIP access can be unavailable on some plans; retry same request on IEX.
-                if active_feed == "sip":
+                # A 401 is authentication failure, not evidence of SIP entitlement.
+                # A later page/chunk must never mix feeds or reuse a SIP cursor.
+                if (resp.status_code == 403 and active_feed == "sip" and
+                        stats["requests"] == 1 and page_token is None and
+                        iex_fallback_window(start, end, timeframe)):
                     LOG.warning(
-                        "[WARN] ALPACA_FEED_FALLBACK from=sip to=iex reason=unauthorized endpoint=%s",
+                        "[WARN] ALPACA_FEED_FALLBACK from=sip to=iex reason=forbidden_daytime_window endpoint=%s",
                         endpoint,
                     )
                     active_feed = "iex"
+                    stats.update(feed=active_feed, feed_fallback=True)
                     params["feed"] = active_feed
                     _rate_limit_guard(last_call, 0.28)
                     resp = requests.get(url, headers=headers, params=params, timeout=30)
                     stats["requests"] += 1
                 if resp.status_code in (401, 403):
-                    retry_endpoint = str(getattr(resp.request, "path_url", "/v2/stocks/bars") or "")
+                    retry_endpoint = str(getattr(getattr(resp, "request", None), "path_url", "/v2/stocks/bars") or "")
                     retry_endpoint = retry_endpoint.split("?", 1)[0] or "/v2/stocks/bars"
                     raise AlpacaUnauthorizedError(endpoint=retry_endpoint, feed=active_feed)
 

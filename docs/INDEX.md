@@ -45,6 +45,8 @@ This repository uses a Diataxis-style documentation layout. Start from this page
 
 ## Reference
 
+- [December 6 Alpaca price-reference and feed compatibility](reference/alpaca_dec6_price_compatibility.md)
+- [December 6 compatibility deployment approval review](reference/alpaca_dec6_deployment_review_2026-12-04.md)
 - [Alpaca compatibility release and deployment constraints](reference/alpaca_compatibility_2026-11-06.md)
 - `docs/reference/cli_reference.md`
 - `docs/reference/artifacts_and_schemas.md`

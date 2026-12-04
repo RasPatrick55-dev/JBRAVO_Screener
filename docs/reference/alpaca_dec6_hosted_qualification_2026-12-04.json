@@ -1,0 +1,50 @@
+{
+  "alpaca_origin": "/home/RasPatrick/.virtualenvs/jbravo-env/lib/python3.10/site-packages/alpaca/__init__.py",
+  "archive": {
+    "bytes": 2860111,
+    "sha256": "9d67cb8eb923ca1661f7b1766ca697b9d095f44bf38ac2d6e78107f4e412d56b"
+  },
+  "broker_operations": 0,
+  "completed_at": "2026-12-04T16:34:39.678497+00:00",
+  "database_operations": 0,
+  "denials": {
+    "QUALIFICATION_EXTERNAL_EFFECT_DENIED": 1
+  },
+  "exact_host_candidate": {
+    "failed": 0,
+    "passed": 110,
+    "returncode": 0,
+    "skipped": 0
+  },
+  "executable": "/home/RasPatrick/.virtualenvs/jbravo-env/bin/python",
+  "failed": 0,
+  "host_head": "3588af9a9f815f74dfd555b165f619df3fc0f22b",
+  "native_files_verified": 112,
+  "native_state_preserved": true,
+  "network_calls": 0,
+  "passed": 453,
+  "production_applied": false,
+  "production_writes": 0,
+  "python": "3.10.12 (main, Nov  6 2024, 20:22:13) [GCC 11.4.0]",
+  "qualification_only": true,
+  "request": {
+    "bytes": 21290,
+    "sha256": "f9ad5a57408924d25f6b43970cfc78b3712ab32bbe375e2fcd6706ab76797819"
+  },
+  "returncode": 0,
+  "reviewed_main": {
+    "failed": 0,
+    "passed": 343,
+    "returncode": 0,
+    "skipped": 0
+  },
+  "schema": "jbravo.alpaca-dec6-hosted-qualification.v1",
+  "skipped": 0,
+  "status": "HOSTED_QUALIFICATION_PASSED",
+  "versions": {
+    "PyYAML": "6.0.3",
+    "alpaca-py": "0.45.0",
+    "pydantic": "2.12.5",
+    "pytest": "8.4.2"
+  }
+}
