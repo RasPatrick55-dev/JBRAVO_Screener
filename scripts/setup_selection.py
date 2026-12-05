@@ -140,11 +140,19 @@ def publish(primary,*,env,base_dir=ROOT):
         finally:connection.rollback();connection.close()
         specification=dict(policy=POLICY,model_sha256=model_sha256(),required_strategies=sorted(handoffs),
                            strategy_result_sha256=references)
+        phase='UNIFIED_LIMIT_REFERENCE_CAPTURE'
+        price_inputs=capture_limit_references(selection,parent,env=env)
+        # Capture completion precedes publication. A displayed signal close is
+        # never a replacement for the independently validated minute bars.
+        now=datetime.now(timezone.utc)
+        orders=build_pipeline_limit_orders(selection,parent,price_inputs,published_at=now.isoformat())
+        specification['execution_limit_policy']=PIPELINE_LIMIT_POLICY
         record=dict(schema='jbravo.unified-setup-selection.v1',status='COMPLETED_UNIFIED_SETUP_SELECTION',
             run_id=selection_id(primary['run_id']),primary_run_id=primary['run_id'],
             parent_report_sha256=digest(primary),source_bindings=deepcopy(primary['source_bindings']),
             session=primary['session'],specification=specification,selection=selection,
-            finished_at=now.isoformat(),paper_only=True,research_qualified=False,
+            finished_at=now.isoformat(),execution_price_inputs=price_inputs,execution_orders=orders,
+            paper_only=True,research_qualified=False,
             execution_authorized=False,order_submission_authorized=False)
         from scripts import pipeline_postflight as health
         require(all(health._binding(health._read(Path(base_dir)/n,health.MAX_SOURCE_BYTES))==pin
@@ -160,6 +168,19 @@ def publish(primary,*,env,base_dir=ROOT):
                     parent_report_sha256=digest(primary),**diagnostic(error,phase,started))
     _status(status,base_dir,'unified_setups')
     return status
+
+
+def capture_limit_references(selection,parent,*,env):
+    """Read only the selected symbols' existing raw IEX after-hours reference."""
+    from scripts.strategy_execution_broker import PaperBroker
+    symbols=[setup['proposal']['symbol'] for setup in selection['selected_setups']]
+    if not symbols:return {}
+    broker=PaperBroker(env,max_requests=1)
+    try:
+        return broker.references(symbols,parent['session']['signal_session'],
+            now=datetime.now(timezone.utc))
+    finally:
+        broker.close()
 
 
 def read_selection(connection,parent,*,now,base_dir=ROOT):

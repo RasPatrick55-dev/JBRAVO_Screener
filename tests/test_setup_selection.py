@@ -146,6 +146,16 @@ def test_publication_satisfies_existing_research_table_constraint(monkeypatch,po
                  source_bindings={},batch=dict(proposals=base['proposals'] if positive else []))
     proposals=[p for h in handoffs.values() for p in h['proposals']] if positive else []
     monkeypatch.setattr(selection,'inputs',lambda *a,**kw:(handoffs,{},selection.rank_setups(proposals)))
+    from scripts import strategy_execution as rules
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls,tz=None):return NOW
+    monkeypatch.setattr(selection,'datetime',FixedClock)
+    monkeypatch.setattr(selection,'capture_limit_references',lambda selected,parent,**kw:{
+        p['symbol']:rules.after_hours_reference(
+            [dict(t='2026-10-23T23:59:00Z',o=6.7,h=6.7,l=6.7,c=6.7,v=100)],
+            symbol=p['symbol'],signal_session='2026-10-23',observed_at='2026-10-24T00:15:00Z',
+            feed='iex',adjustment='raw',currency='USD',complete=True) for p in proposals})
     # Enforce the actual SQL JSON containment predicate at the real helper's
     # INSERT boundary, then require its separate committed readback.
     required=json.loads(re.search(r"result @> '([^']+)'::jsonb",research_store.SCHEMA_SQL).group(1))
@@ -182,6 +192,15 @@ def test_publication_satisfies_existing_research_table_constraint(monkeypatch,po
     assert record['order_submission_authorized'] is False
     assert record['research_qualified'] is False
     assert result['result_sha256']==digest(record) and statuses==[result]
+    assert record['specification']['execution_limit_policy']==selection.PIPELINE_LIMIT_POLICY
+    assert len(record['execution_orders'])==len(proposals)
+    from scripts.strategy_execution_runtime import pipeline_execution_queue
+    verified=selection.read_selection(Connection(),selection.parent_context(primary),now=NOW)
+    queue=pipeline_execution_queue(verified)
+    assert len(queue)==len(proposals)
+    assert all(s['handoff']['pipeline_limit_order']['limit_price']=='6.73' for s in queue)
+    assert all(s['handoff']['pipeline_limit_order']['limit_price']!=str(s['proposal']['signal_close_raw']) for s in queue)
+    assert state['commits']==1  # Consumer only reads the committed row.
 
 
 def test_submission_guard_requires_current_global_selection_before_any_order(monkeypatch):
@@ -268,7 +287,7 @@ def test_scanner_dashboard_projects_global_winner_instead_of_primary_family(monk
     verified=selection.read_selection(conn,base,now=NOW)
     verified['primary']=dict(candidate_run_ts_utc=NOW.isoformat())
     rows=selection.dashboard_rows(verified)
-    monkeypatch.setattr(dashboard,'snapshot',lambda:dict(ok=True,status='COMPLETE',rows=rows,
+    monkeypatch.setattr(dashboard,'snapshot',lambda **kw:dict(ok=True,status='COMPLETE',rows=rows,
         run_ts_utc=NOW.isoformat(),_unified_selection=record['selection'],_unified_reports={}))
     result=dashboard.api_payload('candidates',{})
     assert [r['symbol'] for r in result['rows']]==['BEST','LOW']
