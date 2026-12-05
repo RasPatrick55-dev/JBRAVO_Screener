@@ -5,7 +5,10 @@ This repository uses a Diataxis-style documentation layout. Start from this page
 ## Canonical
 
 - Context for assistants and automation: `docs/AI_CONTEXT.md`
-- [December 4 dashboard executor display deployment review (qualified, awaiting approval)](reference/dashboard_executor_deployment_review_2026-12-04.md)
+- [December 5 pipeline-to-executor limit-price deployment review (qualified, awaiting approval)](reference/pipeline_limit_handoff_deployment_review_2026-12-05.md)
+- [December 5 frozen limit-price rollout manifest](reference/pipeline_limit_handoff_deployment_manifest_2026-12-05.json)
+- [December 5 limit-price qualification and independent readback](reference/pipeline_limit_handoff_deployment_review_2026-12-05.json)
+- [December 4 dashboard executor display frozen review (historical; PR #825 deployed)](reference/dashboard_executor_deployment_review_2026-12-04.md)
 - [December 4 frozen executor display proposal and qualification evidence](reference/dashboard_executor_deployment_review_2026-12-04.json)
 - Canonical ChatGPT/Agent context pack: `docs/CONTEXT_PACK.md`
 - Daily operator workflow: `docs/how-to/ops_runbook.md`
