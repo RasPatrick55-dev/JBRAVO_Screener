@@ -1,0 +1,186 @@
+{
+  "approval_valid_until": "2026-12-06T23:59:59+00:00",
+  "evidence_root": "C:\\Users\\RasPa\\PythonAnywhereReviews\\2026-12-05-pipeline-limit-handoff-001",
+  "existing_postgresql_rows_mutated": 0,
+  "fixture_commit": "6dc41cce8f52458154c3be09000dba7041cb11b2",
+  "independent_verification": {
+    "checked_at": "2026-12-05T18:44:23.381643+00:00",
+    "pin": {
+      "bytes": 155315,
+      "sha256": "bc861a893b71764fce710a0f7c9b37f7bfc9f1ee835338a1211cfc6a109b980e"
+    },
+    "protected_files": 291,
+    "public": {
+      "/": {
+        "http": 200,
+        "projection": {}
+      },
+      "/api/execute/summary": {
+        "http": 200,
+        "projection": {
+          "execution_schedule": {
+            "cancellation_deadline": null,
+            "cancellation_deadline_status": "unknown",
+            "cancellation_policy": "monitor_exchange_regular_close",
+            "command_sha256": "8e6d36807c5696d9e1c0e37404887bbeea8709f1ae1f1c1a4ab45d9b4bb0b1f6",
+            "entry_close_at": "2026-12-07T09:01:00+00:00",
+            "entry_end_local": "04:01",
+            "entry_open_at": "2026-12-07T09:00:00+00:00",
+            "entry_source_sha256": "15b3d67fdddcc2bf23ff27ad388219cc93d612577aedee31add6689143e25a4d",
+            "entry_start_local": "04:00",
+            "in_window": false,
+            "launcher_sha256": "65c955eff5627a33d2a9ccb2f37f30af96bc748634370de9c916db6ae24a677a",
+            "legacy_cancel_after_min": 35,
+            "legacy_cancel_after_min_is_deadline": false,
+            "lifecycle_owner": "MONITOR_POSITIONS",
+            "lifecycle_source_sha256": "5f13ac51a2a43ecce1afdf5fc040c9a4857035bdd2b16326a99ebf19bdb0d0a1",
+            "observed_at": "2026-12-05T18:44:20.565451+00:00",
+            "reason": null,
+            "session_date": "2026-12-07",
+            "session_status": "bound_primary_receipt",
+            "source": "provider_task_and_pinned_entry_contract",
+            "status": "verified",
+            "submission_window_seconds": 60,
+            "task_id": 1569544,
+            "timezone": "America/New_York"
+          }
+        }
+      },
+      "/api/execute/task": {
+        "http": 200,
+        "projection": {
+          "last_scheduled_attempt": {
+            "duration_seconds": 8.0,
+            "evidence_kind": "operational_diagnostic_artifacts",
+            "financial_readiness": "not_established_by_process_receipts",
+            "finished_utc": "2026-12-05T07:55:16+00:00",
+            "ok": true,
+            "orders_submitted": 0,
+            "rc": 1,
+            "reason_code": "execution_pipeline_limit_price_required",
+            "release_attribution": "unverified_historical_attempt",
+            "source": "pythonanywhere_schedule_log",
+            "stage_rcs": {},
+            "started_utc": "2026-12-05T07:55:08+00:00",
+            "status": "GUARDED_NO_ENTRY",
+            "task_id": 1569544
+          },
+          "rc": 0,
+          "run_id": "d4579a13adf24936a2cb4680b05da489",
+          "status": "STALE"
+        }
+      },
+      "/api/pipeline/task": {
+        "http": 200,
+        "projection": {
+          "rc": 0,
+          "run_id": "14834bb5900b498fbd0062df023f61b9",
+          "status": "COMPLETED"
+        }
+      },
+      "/api/screener/candidates": {
+        "http": 200,
+        "projection": {
+          "entry_block_reason": "strategy_postflight_stale_or_future",
+          "entry_ready": false,
+          "paper_only": true,
+          "rows_final": 3,
+          "selection_ready": true,
+          "source": "postgres",
+          "source_detail": "unified_strategy_screen:BEST_SETUPS"
+        }
+      }
+    },
+    "tasks": 51
+  },
+  "limitations": [
+    "Isolated fake database/broker fixtures; no production database publication or broker order was exercised.",
+    "The current publisher omits required tickets. Historical scheduled-attempt runtime attribution remains unverified.",
+    "Old source-bound records remain immutable and can be blocked until the natural new producer and primary complete.",
+    "Actual new scheduled execution, preflight, order acceptance, fills and exits require subsequent observations.",
+    "Earlier qualification001/002 bootstrap guards stopped before tests;003 canonical267 passed but a config-dependent test fixture failed. All claims consumed;004 passed after fixture-only correction.",
+    "Home remains0775; the successful qualification used a random0700 /tmp root after full archive SHA verification. No existing permission changed."
+  ],
+  "local_tests": {
+    "failed": 0,
+    "passed": 267,
+    "skipped": 0
+  },
+  "manifest": {
+    "bytes": 75387,
+    "sha256": "dd2d5b7e18196cdc1fdd6a85c825c6f23b0f3497622c1854c9feef35cb1f6cc3"
+  },
+  "merge_authorized": false,
+  "orders": 0,
+  "paper_only": true,
+  "postgresql_authoritative": true,
+  "prepared_at": "2026-12-05T18:45:17.041488+00:00",
+  "production_applied": false,
+  "proposed_scope": {
+    "command_changes": 3,
+    "configuration_changes": 0,
+    "database_writes": 0,
+    "existing_overlays_changed": 0,
+    "hosted_git_changes": 0,
+    "manual_jobs": 0,
+    "monitor_stop_resume_cycles": 1,
+    "native_application_files": 1,
+    "new_overlay_copies": 17,
+    "package_changes": 0,
+    "primary_command_changes": 0,
+    "schedule_time_changes": 0,
+    "web_reloads": 1,
+    "wsgi_changes": 0
+  },
+  "qualification": {
+    "alpaca_origin": "/home/RasPatrick/.virtualenvs/jbravo-env/lib/python3.10/site-packages/alpaca/__init__.py",
+    "broker_operations": 0,
+    "canonical": {
+      "failed": 0,
+      "passed": 267,
+      "skipped": 0
+    },
+    "completed_at": "2026-12-05T18:43:11.742729+00:00",
+    "database_operations": 0,
+    "exact_host": {
+      "failed": 0,
+      "passed": 125,
+      "skipped": 0
+    },
+    "executable": "/home/RasPatrick/.virtualenvs/jbravo-env/bin/python",
+    "external_operation_denials": [
+      "socket.__new__"
+    ],
+    "hosted_head": "3588af9a9f815f74dfd555b165f619df3fc0f22b",
+    "manifest": {
+      "bytes": 75387,
+      "sha256": "dd2d5b7e18196cdc1fdd6a85c825c6f23b0f3497622c1854c9feef35cb1f6cc3"
+    },
+    "manual_jobs": 0,
+    "network_calls": 0,
+    "orders_submitted": 0,
+    "overlay_pin_checks": 214,
+    "paper_only": true,
+    "postgresql_authoritative": true,
+    "production_applied": false,
+    "production_writes": 0,
+    "protected_files": 292,
+    "protected_state_preserved": true,
+    "python": "3.10.12 (main, Nov  6 2024, 20:22:13) [GCC 11.4.0]",
+    "status": "HOSTED_LIMIT_HANDOFF_QUALIFICATION_PASSED",
+    "versions": {
+      "PyYAML": "6.0.3",
+      "alpaca-py": "0.45.0",
+      "pydantic": "2.12.5",
+      "pytest": "8.4.2"
+    }
+  },
+  "qualification_packet": "/home/RasPatrick/jbravo-research-tools/PIPELINE_LIMIT_QUALIFICATION_20261205_004",
+  "qualification_receipt": {
+    "bytes": 1203,
+    "sha256": "a35f8b3b1e6de9b0e6b2d7a00ccc3cd8382c451d99a92d8b02a02f73eafdb614"
+  },
+  "runtime_source_commit": "8047b8a170e826d9f4438e25c0379e365a2ad0e6",
+  "schema": "jbravo.pipeline-limit-handoff-approval.v1",
+  "status": "QUALIFIED_AWAITING_OWNER_APPROVAL"
+}
