@@ -179,6 +179,63 @@ PRIMARY_FAILURE_CODES = frozenset((
 ))
 
 
+# The selector reports fixed labels in a rolling companion. Copy only a
+# matching pair into the existing exclusive failure history before it rolls.
+_REFERENCE_DETAILS = {
+    'PAPER_CONTEXT': {'PAPER_DECLARATION_OR_ENDPOINT', 'CREDENTIALS_UNAVAILABLE', 'FEED_REFUSED'},
+    'REFERENCE_CAPTURE': {'HTTP_FAILURE', 'TRANSPORT_FAILURE', 'SYMBOL_SCOPE',
+                          'REFERENCE_NOT_YET_AVAILABLE', 'DETAIL_WITHHELD'},
+    'REFERENCE_RESPONSE': {'INVALID_JSON', 'RESPONSE_OVERSIZE', 'RESPONSE_SHAPE',
+                           'INCOMPLETE_RESPONSE', 'BAR_POPULATION', 'BAR_TIME_OR_ORDER',
+                           'INVALID_BAR', 'INVALID_NUMBER', 'AMBIGUOUS_TIMESTAMP', 'INVALID_TIMESTAMP'},
+    'LIMIT_TICKET': {'REFERENCE_POPULATION', 'ENTRY_WINDOW_CLOSED', 'PROPOSAL_SESSION',
+                     'REFERENCE_UNAVAILABLE', 'SELECTED_REFERENCE_MISSING', 'NONPOSITIVE_LIMIT',
+                     'DETAIL_WITHHELD'},
+    'RECORD_ASSEMBLY': {'DETAIL_WITHHELD'},
+    'SOURCE_READBACK': {'SOURCE_PIN_MISMATCH', 'SOURCE_READ_FAILED', 'SOURCE_REFUSED', 'DETAIL_WITHHELD'},
+}
+
+
+def _reference_failure(directory, run_id):
+    """Optional diagnostic only. A missing or unrelated companion cannot explain this run."""
+    path = directory.parent / 'strategy_companions/unified_setups/latest.json'
+    try:
+        def parse(raw):
+            return json.loads(raw, object_pairs_hook=_strict_object, parse_constant=_invalid_constant)
+
+        def canonical_sha(value):
+            raw = json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
+            return hashlib.sha256(raw).hexdigest()
+
+        raw = _read(path, MAX_REPORT_BYTES)
+        result = parse(raw)
+        step, detail = result['failure_step'], result['failure_detail']
+        if (result['status'] != 'UNIFIED_SETUP_SELECTION_UNAVAILABLE' or
+                result['phase'] != 'UNIFIED_LIMIT_REFERENCE_CAPTURE' or
+                result['primary_run_id'] != run_id or detail not in _REFERENCE_DETAILS.get(step, ())):
+            return None
+        parent = parse(_read(directory / ('run-' + run_id + '.json'), MAX_REPORT_BYTES))
+        pins = parent['source_bindings']
+        for name in ('setup_selection', 'strategy_runtime_diagnostics',
+                     'strategy_execution_broker', 'strategy_execution'):
+            pin = pins['scripts/' + name + '.py']
+            if not re.fullmatch('[0-9a-f]{64}', pin['sha256']) or type(pin['bytes']) is not int or pin['bytes'] <= 0:
+                return None
+        if (parent['run_id'] != run_id or parent['invocation_id'] != run_id or
+                parent['status'] != 'PRIMARY_STAGES_COMPLETE_PENDING_UNIFIED_SELECTION' or
+                parent['entry_ready'] is not False or parent['order_submission_authorized'] is not False or
+                canonical_sha(parent) != result['parent_report_sha256'] or
+                _read(path, MAX_REPORT_BYTES) != raw):
+            return None
+        return dict(phase=result['phase'], failure_step=step, failure_detail=detail,
+                    parent_report_sha256=result['parent_report_sha256'],
+                    expected_sources_sha256=canonical_sha(pins),
+                    companion_sha256=hashlib.sha256(raw).hexdigest())
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, OverflowError):
+        # Never lose the original failure or serialize an exception from this optional read.
+        return None
+
+
 def fail_primary(base_dir, invocation, *, phase, reason, error=None, pipeline_rc=None):
     """Retain a terminal failure without rewriting hash-bound stage reports.
 
@@ -207,6 +264,10 @@ def fail_primary(base_dir, invocation, *, phase, reason, error=None, pipeline_rc
         error_type=error_type, code=code,
         pipeline_rc=pipeline_rc if type(pipeline_rc) is int and -255 <= pipeline_rc <= 255 else None,
         entry_ready=False, operating_acceptance=False, research_qualified=False)
+    if phase == 'PIPELINE' and reason == 'pipeline_unsuccessful' and record['pipeline_rc'] == 1:
+        reference = _reference_failure(directory, invocation['id'])
+        if reference is not None:
+            record['reference_failure'] = reference
     name = 'failure-'+invocation['id']+'.json'
     # Exclusive history survives a lost response and refuses a second attempt.
     _ordinary(directory/name)

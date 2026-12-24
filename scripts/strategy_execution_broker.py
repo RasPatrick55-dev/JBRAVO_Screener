@@ -71,7 +71,15 @@ class PaperBroker:
                 raise BrokerError('strategy_broker_http_'+str(response.status_code),http_status=response.status_code)
             if response.status_code==204:return None
             require(len(response.content)<=2*1024*1024,'strategy_broker_response_oversize')
-            value=response.json()
+            if data and path=='/v2/stocks/bars':
+                # Ambiguous JSON must never turn into an apparently empty map.
+                require(response.status_code==200,'strategy_reference_response_incomplete')
+                import json
+                from scripts.pipeline_postflight import _strict_object, _invalid_constant
+                value=json.loads(response.content,object_pairs_hook=_strict_object,
+                                 parse_constant=_invalid_constant)
+            else:
+                value=response.json()
             require(isinstance(value,(dict,list)),'strategy_broker_response_malformed')
             return value
         finally:
@@ -120,7 +128,7 @@ class PaperBroker:
         return (value.get('symbol')==symbol and value.get('status')=='active' and
             value.get('tradable') is True and value.get('class',value.get('asset_class'))=='us_equity')
 
-    def references(self,symbols,signal_session,*,now):
+    def references(self,symbols,signal_session,*,now,missing_kinds=None):
         require(0<len(symbols)<=3 and len(set(symbols))==len(symbols) and
             all(SYMBOL.fullmatch(s) for s in symbols),'strategy_reference_symbol_scope')
         day=date.fromisoformat(signal_session)
@@ -129,10 +137,17 @@ class PaperBroker:
         value=self.request('GET','/v2/stocks/bars',data=True,params=dict(symbols=','.join(symbols),
             start=start.isoformat(),end=end.isoformat(),timeframe='1Min',adjustment='raw',feed='iex',
             currency='USD',sort='asc',limit=1000))
-        require(isinstance(value.get('bars'),dict) and value.get('next_page_token') is None and
+        require(isinstance(value,dict) and set(value)<={'bars','next_page_token'} and
+            isinstance(value.get('bars'),dict) and value.get('next_page_token') is None and
             set(value['bars'])<=set(symbols),'strategy_reference_response_incomplete')
-        return {s:after_hours_reference(value['bars'].get(s,[]),symbol=s,signal_session=signal_session,
+        references={s:after_hours_reference(value['bars'].get(s,[]),symbol=s,signal_session=signal_session,
             observed_at=utc(self.now()).isoformat(),feed='iex',adjustment='raw',currency='USD',complete=True) for s in symbols}
+        # Preserve response shape out of band only after validating the entire page.
+        if missing_kinds is not None:
+            for symbol in symbols:
+                if references[symbol]['status']=='NO_AFTER_HOURS_REFERENCE':
+                    missing_kinds[symbol]='EXPLICIT_EMPTY' if symbol in value['bars'] else 'SYMBOL_OMITTED'
+        return references
 
     def quotes(self,symbols,*,now):
         if not symbols:return {}
