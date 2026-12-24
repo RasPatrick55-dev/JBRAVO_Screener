@@ -38,9 +38,21 @@ describe("actual combined Trades contract and presentation",()=>{
     const p=fixture(),before=JSON.stringify(p),v=combinedOverview(p);expect(v).not.toBeNull();
     expect(v!.rows.length).toBe(p.rows.length);expect(v!.stats).toHaveLength(5);
     const html=markup(source(p));
-    for(const text of ["Combined stored gross","Strategy Trade History","Latest Trades","TOP GROSS WINNERS","Legacy account binding: unverified","Fees and net P/L are unknown","accounting qualification is not established","rolling UTC 1 and 365 days","Original Recorded P/L","Gross cohort:"])expect(html).toContain(text);
-    expect(html).not.toContain("These rows are not added");expect(html).not.toContain("observed-cost net");
+    for(const text of ["Trade Performance","Strategy Trade History","Latest Trades","TOP GROSS WINNERS","Legacy account binding: unverified","Fees and net P/L are unknown","accounting qualification is not established","rolling UTC 1 and 365 days","Original Recorded P/L","Gross cohort:"])expect(html).toContain(text);
+    expect(html).not.toContain("Combined stored gross");expect(html.indexOf("Strategy Trade History")).toBeGreaterThan(html.indexOf("Latest Trades"));expect(html).toContain("Known gross before fees");expect(html).not.toContain("These rows are not added");expect(html).not.toContain("observed-cost net");
     expect(JSON.stringify(p)).toBe(before);expect(markup(source(p))).toBe(html);
+  });
+  it("adds local-only logo tiles for each Trades surface, preserving unknown and failed-symbol fallback",()=>{
+    const doc=new DOMParser().parseFromString(markup(),"text/html");
+    const board=doc.querySelector('[aria-label="Performance board"]')!;
+    const latest=doc.querySelector('[aria-label="Latest trades"]')!;
+    const strategy=doc.querySelector('[aria-label="Strategy trade history"]')!;
+    for(const panel of [board,latest,strategy]) {
+      expect(panel.querySelectorAll('[role="img"][aria-label*="ticker; logo unavailable"]').length).toBeGreaterThan(0);
+      expect(panel.querySelector('img[src^="https:"]')).toBeNull();
+    }
+    expect(doc.querySelector('[aria-label="SYNTH ticker; logo unavailable"]')).not.toBeNull();
+    expect(doc.querySelector('[aria-label="Unknown ticker; logo unavailable"]')).toBeNull();
   });
   it("preserves full source clock precision while leaving range arithmetic to Python",()=>{
     const p=fixture(),row=p.rows.find((r:Obj)=>r.inclusion === "INCLUDED");row.exit_time="2026-11-09T14:20:25.705162671+00:00";
@@ -272,7 +284,8 @@ describe("current trading calendar ranges",()=>{
   it("renders each period label once per desktop and mobile board, not in the trades count",()=>{
     const doc=new DOMParser().parseFromString(markup(),"text/html");
     const board=doc.querySelector('[aria-label="Performance board"]')!;
-    const label="2001-01-29 to 2001-02-02";
+    const label="Jan 29–Feb 2 ET";
+    expect(board.querySelector("details")?.textContent).toContain("2001-01-29 to 2001-02-02");
     expect(Array.from(board.querySelectorAll("th p")).filter(p=>p.textContent?.includes(label))).toHaveLength(1);
     expect(Array.from(board.querySelectorAll("td p")).filter(p=>p.textContent?.includes(label))).toHaveLength(0);
     expect(Array.from(board.querySelectorAll("article p")).filter(p=>p.textContent?.includes(label))).toHaveLength(1);
@@ -285,7 +298,7 @@ describe("current trading calendar ranges",()=>{
     expect(view).not.toBeNull(); expect(view.rows.length).toBe(wire.rows.length);
     for(const key of ["d","y","all"])expect(view.stats.find(r=>r.key===key)?.totalPL).toBe(combinedOverview(fixture())!.stats.find(r=>r.key===key)?.totalPL);
     for(const key of ["w","m"])expect(view.stats.find(r=>r.key===key)?.tradesCount).toBeNull();
-    const html=markup(source(p));expect(html).toContain("Unknown TRADES");expect(html).toContain("Original Recorded P/L");
+    const html=markup(source(p));expect(html).toContain("Unknown INCLUDED");expect(html).toContain("Original Recorded P/L");
   });
   it("calendar outage/recovery preserves all controls and no stale weekly rank",async()=>{
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);

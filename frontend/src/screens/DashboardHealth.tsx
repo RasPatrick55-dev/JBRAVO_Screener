@@ -13,7 +13,7 @@ import LatestLogsTable from "../components/dashboard/LatestLogsTable";
 import { useProviderLogs, providerLogNotice, PROVIDER_READ_TIMEOUT_MS, type ProviderLogSource } from "../components/dashboard/providerLogs";
 import PythonAnywhereTasksTable, { scheduledTaskRows } from "../components/dashboard/PythonAnywhereTasksTable";
 import type { LogEntry, StatusTone, SystemStatusItem } from "../types/ui";
-import { isCurrentReceipt, receiptStatus, type ProcessReceipt } from "../components/dashboard/processReceipt";
+import { isCurrentReceipt, receiptStatus, scheduledTiming, formatScheduledDuration, type ProcessReceipt } from "../components/dashboard/processReceipt";
 
 type HealthOverviewResponse = {
   ok?: boolean;
@@ -356,54 +356,6 @@ const labelLogSource = (source: string) => {
   return raw.length > 24 ? `${raw.slice(0, 21)}...` : raw;
 };
 
-const formatDuration = (start: string | null | undefined, end: string | null | undefined) => {
-  if (!start || !end) {
-    return "--";
-  }
-  const startDate = new Date(start);
-  const endDate = new Date(end);
-  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
-    return "--";
-  }
-  const diffMs = endDate.getTime() - startDate.getTime();
-  if (diffMs <= 0) {
-    return "--";
-  }
-  const totalMinutes = Math.round(diffMs / 60000);
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (hours > 0 && minutes > 0) {
-    return `${hours}h ${minutes}m`;
-  }
-  if (hours > 0) {
-    return `${hours}h`;
-  }
-  return `${minutes}m`;
-};
-
-const formatDurationSeconds = (seconds: number | null | undefined) => {
-  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) {
-    return "--";
-  }
-  const totalSeconds = Math.max(0, Math.round(seconds));
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const remainingSeconds = totalSeconds % 60;
-  if (hours > 0 && minutes > 0) {
-    return `${hours}h ${minutes}m`;
-  }
-  if (hours > 0) {
-    return `${hours}h`;
-  }
-  if (minutes > 0 && remainingSeconds > 0) {
-    return `${minutes}m ${remainingSeconds}s`;
-  }
-  if (minutes > 0) {
-    return `${minutes}m`;
-  }
-  return `${remainingSeconds}s`;
-};
-
 const formatAge = (seconds: number | null | undefined) => {
   if (seconds === null || seconds === undefined || Number.isNaN(seconds)) {
     return "n/a";
@@ -494,7 +446,7 @@ export const buildLogEntries = (
     sample.forEach((line) => {
       const parsed = parseLogLine(line);
       const metadata = evidence?.find((entry) => entry.raw === line);
-      const provenanceLabel = metadata?.provenance_label ?? "Unclassified · not broker evidence";
+      const provenanceLabel = metadata?.provenance_label ?? "Unclassified Â· not broker evidence";
       const fallbackTimestamp = parsed ? `${parsed.date}T${parsed.time}Z` : null;
       const eventTimestamp = metadata ? metadata.ts_utc ?? null : fallbackTimestamp;
       const timestampMs = eventTimestamp ? Date.parse(eventTimestamp) || 0 : 0;
@@ -684,21 +636,15 @@ export default function DashboardHealth({ activeTab, onTabSelect }: DashboardHea
 
   const processStatusCards = useMemo<ProcessStatusCardsProps>(() => {
     const currentPipeline = isCurrentReceipt(pipelineTaskRun);
-    const currentExecutor = isCurrentReceipt(executeTaskRun);
     const pipelineState = receiptStatus(pipelineTaskRun) ?? "UNAVAILABLE";
     const executorState = receiptStatus(executeTaskRun) ?? "UNAVAILABLE";
-    const pipelineStart = currentPipeline ? pipelineTaskRun?.started_utc ?? null : null;
-    const pipelineEnd = currentPipeline ? pipelineTaskRun?.finished_utc ?? null : null;
-    const pipelineDuration = currentPipeline && pipelineTaskRun?.duration_seconds != null
-      ? formatDurationSeconds(pipelineTaskRun.duration_seconds)
-      : formatDuration(pipelineStart, pipelineEnd);
+    const pipelineTiming = scheduledTiming(pipelineTaskRun?.last_scheduled_attempt, pipelineTaskSource);
+    const {start: pipelineStart, end: pipelineEnd} = pipelineTiming;
+    const pipelineDuration = formatScheduledDuration(pipelineTiming.seconds);
     const pipelineLive = pipelineState === "COMPLETED";
-    const executeStart = currentExecutor ? executeTaskRun?.started_utc ?? null : null;
-    const executeEnd = currentExecutor ? executeTaskRun?.finished_utc ?? null : null;
-    const executeDuration =
-      currentExecutor && executeTaskRun?.duration_seconds !== null && executeTaskRun?.duration_seconds !== undefined
-        ? formatDurationSeconds(executeTaskRun.duration_seconds)
-        : formatDuration(executeStart, executeEnd);
+    const executeTiming = scheduledTiming(executeTaskRun?.last_scheduled_attempt, executeTaskSource);
+    const {start: executeStart, end: executeEnd} = executeTiming;
+    const executeDuration = formatScheduledDuration(executeTiming.seconds);
     const executeCycleComplete = executorState === "COMPLETED";
 
     const ordersSubmitted = executeSnapshot?.orders_submitted;
@@ -722,6 +668,8 @@ export default function DashboardHealth({ activeTab, onTabSelect }: DashboardHea
           start: formatTimeUtc(pipelineStart),
           end: formatTimeUtc(pipelineEnd),
           duration: pipelineDuration,
+          observedAt: pipelineStart ? pipelineTaskRun?.last_scheduled_attempt?.observed_at ?? null : null,
+          scheduledStatus: pipelineStart ? pipelineTaskRun?.last_scheduled_attempt?.status ?? null : null,
         },
         subprocess: {
           screener: statusFromPipelineRc(currentPipeline && pipelineTaskRun?.ok === true ? pipelineTaskRun.stage_rcs?.screener ?? null : null),
@@ -742,9 +690,12 @@ export default function DashboardHealth({ activeTab, onTabSelect }: DashboardHea
         ordersPlaced,
         totalValue: fills24h.value,
         fillObservedAt: typeof executeOrdersSource.payload?.observed_at === "string" ? executeOrdersSource.payload.observed_at : null,
+        fillWindowSince: Number.isFinite(fills24h.count) ? executeOrdersSummary?.since_utc : null,
+        fillWindowUntil: Number.isFinite(fills24h.count) ? executeOrdersSummary?.until_utc : null,
         successRate,
         isCycleComplete: executeCycleComplete,
         status: executorState,
+        receiptFinishedAt: executeTaskRun?.last_execution_receipt?.finished_utc ?? executeTaskRun?.finished_utc ?? null,
         marketNote: executeMarketNote,
         lastScheduledAttempt: executeTaskRun?.last_scheduled_attempt,
         taskSource: executeTaskSource,

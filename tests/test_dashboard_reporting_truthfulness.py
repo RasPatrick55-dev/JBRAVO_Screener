@@ -1006,7 +1006,9 @@ def test_monitor_events_keep_their_own_age_and_flag_receipt_only_timestamps():
     assert observed["timestamp_kind"] == "monitor_report_observation"
 
 
-def test_resources_use_one_snapshot_and_preserve_mixed_freshness():
+def test_resources_do_not_read_legacy_storage_snapshot_when_cpu_is_live(monkeypatch):
+    from dashboards import provider_storage_receipt
+    monkeypatch.setattr(provider_storage_receipt,"configured_meters",lambda:{})
     read = Mock(return_value={"generated_at": (NOW - timedelta(days=19)).isoformat(),
         "file_storage": {"used_bytes": 15, "limit_bytes": 10},
         "postgres_storage": {"used_bytes": 3, "limit_bytes": 10}})
@@ -1017,12 +1019,12 @@ def test_resources_use_one_snapshot_and_preserve_mixed_freshness():
             "daily_cpu_total_usage_seconds": 4, "daily_cpu_limit_seconds": 100,
         })
     result = ns["api_pythonanywhere_resources"]()
-    read.assert_called_once_with()
+    read.assert_not_called()
     assert result["status"] == "partial"
     cpu, disk, postgres = result["resources"]
     assert cpu["status"] == "fresh"
-    assert disk["status"] == postgres["status"] == "stale"
-    assert disk["value"] == 150 and disk["over_quota"]
+    assert disk["status"] == postgres["status"] == "unknown"
+    assert disk["value"] is postgres["value"] is None
 
 
 def test_measured_storage_with_unverified_quota_has_no_percentage():
@@ -1031,9 +1033,8 @@ def test_measured_storage_with_unverified_quota_has_no_percentage():
             "used_bytes": 183, "captured_at": NOW.isoformat(), "percent": 143,
         }}, _pythonanywhere_api_get_json=lambda _: None)
 
-    report = ns["api_pythonanywhere_resources"]()
-    disk = report["resources"][1]
-    assert report["ok"] and report["status"] == disk["status"] == "partial"
+    disk = ns["_pythonanywhere_file_storage_usage"]()
+    assert disk["status"] == "partial"
     assert disk["used"] == 183
     assert disk["value"] is disk["quota"] is disk["over_quota"] is None
 
@@ -1050,7 +1051,8 @@ def test_legacy_snapshot_keeps_measurements_without_assuming_the_old_quotas(tmp_
     ns = helpers(*USAGE_HELPERS, "_pythonanywhere_usage_snapshot", BASE_DIR=tmp_path,
         _pythonanywhere_api_get_json=lambda _: None, _fetch_pythonanywhere_file=remote_read)
 
-    _, disk, postgres = ns["api_pythonanywhere_resources"]()["resources"]
+    disk = ns["_pythonanywhere_file_storage_usage"]()
+    postgres = ns["_pythonanywhere_postgres_usage"]()
     remote_read.assert_not_called()
     assert [disk["used"], postgres["used"]] == [143, 11]
     for metric in (disk, postgres):
@@ -1070,3 +1072,34 @@ def test_trades_overview_uses_current_physical_history_contract():
     assert payload["trades"] == [{"symbol": "FICT"}]
     assert payload["performance_status"] == "HELD_UNVALIDATED_PERFORMANCE"
     assert payload["open_positions"]["count"] == 0
+
+def test_v2_storage_snapshot_missing_individual_timestamp_is_not_restamped():
+    snapshot = {"version": 2, "generated_at": NOW.isoformat(),
+        "cpu": {"used": 10, "limit": 100, "captured_at": None},
+        "file_storage": {"used_bytes": 96, "limit_bytes": 100, "captured_at": None},
+        "postgres_storage": {"used_bytes": 25, "limit_bytes": 100,
+                             "captured_at": (NOW - timedelta(days=3)).isoformat()}}
+    ns = helpers(*USAGE_HELPERS, _pythonanywhere_usage_snapshot=lambda: snapshot,
+                 _pythonanywhere_api_get_json=lambda _: None)
+    cpu = ns["_pythonanywhere_cpu_usage"]()
+    disk = ns["_pythonanywhere_file_storage_usage"]()
+    pg = ns["_pythonanywhere_postgres_usage"]()
+    assert cpu["status"] == disk["status"] == "unknown"
+    assert cpu["captured_at"] is disk["captured_at"] is None
+    assert pg["status"] == "stale" and pg["age_seconds"] == 3 * 86400
+
+
+def test_configured_provider_meter_preserves_independent_cpu_and_scope(monkeypatch):
+    from dashboards import provider_storage_receipt
+    ns=helpers(*USAGE_HELPERS,_pythonanywhere_usage_snapshot=lambda: {
+        "version":2,"file_storage":{"used_bytes":19,"limit_bytes":100,"captured_at":NOW.isoformat()},
+        "postgres_storage":{"used_bytes":30,"limit_bytes":100,"captured_at":NOW.isoformat()}},
+        _pythonanywhere_api_get_json=lambda _:dict(daily_cpu_total_usage_seconds=10,daily_cpu_limit_seconds=100))
+    row=provider_storage_receipt.project_meter("File Storage",dict(scope=provider_storage_receipt.SCOPES["File Storage"],
+        source="pythonanywhere_provider_dashboard",unit="GB",precision="rounded_provider_display",
+        used=23.9,quota=25,percent=96,captured_at=NOW.isoformat()),now=NOW)
+    monkeypatch.setattr(provider_storage_receipt,"configured_meters",lambda: {"File Storage":row})
+    cpu,disk,pg=ns["api_pythonanywhere_resources"]()["resources"]
+    assert cpu["value"]==10 and cpu["status"]=="fresh"
+    assert disk["value"]==96 and disk["unit"]=="GB"
+    assert pg["value"] is None and pg["status"]=="unknown"

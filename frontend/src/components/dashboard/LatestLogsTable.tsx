@@ -1,3 +1,4 @@
+import EvidenceDetails from "./EvidenceDetails";
 import { eventFreshness, LogSourceReceipt, type LogReceipt } from "./logEvidence";
 import { useMemo, useState } from "react";
 import type { LogEntry } from "../../types/ui";
@@ -48,8 +49,8 @@ export default function LatestLogsTable({
     <div className="jbravo-inverse flex h-full min-w-0 flex-col rounded-2xl border border-slate-400/30 bg-gradient-to-br from-slate-950/95 via-slate-900/85 to-slate-800/70 p-4 shadow-[0_18px_40px_-24px_rgba(148,163,184,0.4)] sm:p-5">
       <div className="rounded-xl border border-slate-500/40 bg-gradient-to-r from-slate-950/90 via-slate-900/90 to-slate-800/80 p-2.5 shadow-[0_0_24px_-12px_rgba(148,163,184,0.45)] sm:p-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-500/20 text-slate-200">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-500/20 text-slate-200">
               <svg
                 className="h-5 w-5"
                 viewBox="0 0 24 24"
@@ -65,16 +66,16 @@ export default function LatestLogsTable({
                 <path d="M8 12h6" />
               </svg>
             </div>
-            <div className="flex flex-col">
+            <div className="flex min-w-0 flex-col">
               <h3 className="text-[15px] font-bold leading-[22px] text-white">{title}</h3>
               <span className="text-[11px] text-slate-200/70">Task output · simulations and operations · not broker fills</span>
             </div>
           </div>
           {enableFilter ? (
-            <label className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-200/70">
+            <label className="flex w-full min-w-0 items-center gap-2 text-[11px] font-semibold uppercase sm:w-auto tracking-[0.1em] text-slate-200/70">
               Script
               <select
-                className="rounded-lg border border-slate-500/40 bg-slate-950/80 px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-100"
+                className="min-w-0 max-w-full flex-1 rounded-lg border border-slate-500/40 bg-slate-950/80 px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-100"
                 value={selectedScript}
                 onChange={(event) => setSelectedScript(event.target.value)}
               >
@@ -90,7 +91,7 @@ export default function LatestLogsTable({
       </div>
 
       {notice ? <p role="status" className="mt-3 break-words text-xs text-secondary">{notice}</p> : null}
-      {receipts.map((receipt, index) => <LogSourceReceipt key={index} receipt={receipt} />)}
+      {receipts.length > 0 ? <EvidenceDetails label={`Log source receipts (${receipts.length})`}>{receipts.map((receipt, index) => <LogSourceReceipt key={index} receipt={receipt} />)}</EvidenceDetails> : null}
       <div className="mt-4 max-h-[360px] overflow-x-hidden overflow-y-auto rounded-xl border border-slate-500/30 bg-slate-950/60 p-2.5 shadow-[0_0_18px_-12px_rgba(148,163,184,0.35)] sm:p-3">
         <table className="w-full table-fixed font-cousine text-sm text-slate-200">
           <thead className="hidden text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-200/70 sm:table-header-group">
@@ -107,18 +108,18 @@ export default function LatestLogsTable({
                   key={`${row.dateTime}-${row.script}-${index}`}
                   className="block border-b border-slate-800/70 py-3 last:border-0 sm:table-row sm:py-0"
                 >
-                  <td className="block pb-3 text-[12px] text-slate-300 sm:table-cell sm:py-2 sm:pr-4 sm:align-top">
+                  <td className="block break-all pb-3 text-[12px] text-slate-300 sm:table-cell sm:py-2 sm:pr-4 sm:align-top">
                     <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400 sm:hidden">
                       Date &amp; Time
                     </span>
                     {row.dateTime}
                     {row.eventTimestamp !== undefined ? <span className="block text-[10px]">{eventFreshness(row.eventTimestamp)}</span> : null}
                   </td>
-                  <td className="block pb-3 text-[12px] text-slate-300 sm:table-cell sm:py-2 sm:pr-4 sm:align-top">
+                  <td className="block break-all pb-3 text-[12px] text-slate-300 sm:table-cell sm:py-2 sm:pr-4 sm:align-top">
                     <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400 sm:hidden">
                       Script
                     </span>
-                    <span className="break-words" title={row.script}>
+                    <span className="break-all sm:break-words" title={row.script}>
                       {row.script}
                     </span>
                   </td>
@@ -126,7 +127,7 @@ export default function LatestLogsTable({
                     <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400 sm:hidden">
                       Log Text
                     </span>
-                    <span className="block text-[10px] text-amber-200">{row.provenanceLabel ?? "Unclassified · not broker evidence"}</span>
+                    <span className="block break-words text-[10px] text-amber-200">{row.provenanceLabel ?? "Unclassified · not broker evidence"}</span>
                     <div className="flex flex-wrap items-start gap-2">
                       {row.level ? (
                         <span

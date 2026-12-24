@@ -152,4 +152,28 @@ def test_actual_routes_use_current_readers_instead_of_legacy_logs(monkeypatch, t
     route.__globals__['_fetch_pythonanywhere_execute_task_log'] = lambda: None
     route.__globals__['_parse_task_log'] = lambda *a, **kw: pytest.fail('legacy log consulted')
     route.__globals__['load_screener_health'] = lambda: pytest.fail('legacy health consulted')
+    if name in {"api_pipeline_task","api_execute_task"}:
+        expected=dict(expected,last_scheduled_attempt=None)
     assert route() == expected
+
+
+@pytest.mark.parametrize("role,route_name,reader", [
+    ("primary","api_pipeline_task","pipeline_task"),("execute","api_execute_task","execute_task")])
+def test_configured_scheduled_receipt_routes_keep_inner_evidence_and_skip_provider(monkeypatch,tmp_path,role,route_name,reader):
+    from test_strategy_dashboard import extract
+    from dashboards import scheduled_attempt_receipt
+    monkeypatch.setattr(pipeline,"enabled",lambda *_: True)
+    attempt={"source":"pythonanywhere_schedule_log","duration_seconds":57,"status":"COMPLETED"}
+    monkeypatch.setattr(scheduled_attempt_receipt,"configured_attempt",lambda selected: (True,attempt if selected==role else None))
+    def inner(base,**kwargs):
+        assert base==str(tmp_path)
+        if role=="execute":
+            assert kwargs=={"scheduled_log":None}
+        return {"source":"executor_receipt" if role=="execute" else "primary_receipt","duration_seconds":6}
+    monkeypatch.setattr(status,reader,inner)
+    route=extract("dashboards/dashboard_app.py",route_name)
+    route.__globals__["BASE_DIR"]=str(tmp_path)
+    route.__globals__["_fetch_pythonanywhere_execute_task_log"]=lambda:pytest.fail("provider called")
+    result=route()
+    assert result["duration_seconds"]==6
+    assert result["last_scheduled_attempt"]==attempt

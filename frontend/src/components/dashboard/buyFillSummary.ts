@@ -7,6 +7,7 @@ export type ExecuteOrdersSummaryResponse = {
   total_value?: number | null;
   since_utc?: string | null;
   until_utc?: string | null;
+  observed_at?: string | null;
   source?: string | null;
   source_endpoint?: string | null;
   account_scope?: string | null;
@@ -21,10 +22,15 @@ export type ExecuteOrdersSummaryResponse = {
 // Count executions (including partial fills), not unique or completed orders.
 // Both totals require the same exhausted observed fill-activity window. Legacy
 // submitted-time order queries and incomplete lower bounds are not substitutes.
-export function buyFillSummary(summary: ExecuteOrdersSummaryResponse | null) {
+// Align with useSource's 60s max age and 5s future-clock tolerance.
+// This endpoint stamps observed_at and until_utc from the same server clock.
+export function buyFillSummary(summary: ExecuteOrdersSummaryResponse | null, nowMs = Date.now()) {
   const since = Date.parse(summary?.since_utc ?? "");
   const until = Date.parse(summary?.until_utc ?? "");
-  const valid = summary?.ok === true && summary.source === "alpaca"
+  const observed = Date.parse(summary?.observed_at ?? "");
+  const valid = Number.isFinite(nowMs) && Number.isFinite(observed)
+    && observed === until && nowMs - until < 60_000 && until - nowMs <= 5_000
+    && summary?.ok === true && summary.source === "alpaca"
     && summary.source_endpoint === "/v2/account/activities/FILL"
     && summary.account_scope === "configured_paper_broker"
     && summary.count_unit === "buy_fill_activity_events"

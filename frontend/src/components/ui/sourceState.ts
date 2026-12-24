@@ -5,8 +5,13 @@ export { deadlineRead } from "./readLifecycle";
 export type SourceKind = "loading" | "ready" | "empty" | "held" | "partial" | "unavailable" | "stale";
 export type SourcePayload = Record<string, unknown>;
 export const finiteNumber = (value: unknown): number | null => {
-  if (value === null || value === undefined || value === "" || typeof value === "boolean") return null;
-  const numeric = Number(value);
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  // Preserve decimal/exponent values used by numerical API fields, without
+  // JavaScript's coercions of empty strings, arrays, objects or base literals.
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) return null;
+  const numeric = Number(text);
   return Number.isFinite(numeric) ? numeric : null;
 };
 export type SourceValidity = Exclude<SourceKind, "stale">;

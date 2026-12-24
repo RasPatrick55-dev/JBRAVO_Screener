@@ -1,3 +1,4 @@
+import TradeSymbol from "./TradeSymbol";
 import { Fragment } from "react";
 import { formatCurrency, formatNumber, formatSignedCurrency } from "../dashboard/formatters";
 import { strategyEvidenceLabel, strategyTime } from "./strategyHistory";
@@ -35,7 +36,7 @@ export default function CombinedLatestTrades({rows,isLoading,available,stale,pag
     {isLoading ? <p className="mt-3 p-5 text-center text-sm text-secondary" role="status">Loading combined trade history...</p> : null}
     {!isLoading && rows.length === 0 ? <p className="mt-3 rounded-xl border border-dashed border-slate-300 p-5 text-center text-sm text-secondary dark:border-slate-700">{empty}</p> : null}
     <div className="mt-3 space-y-3 sm:hidden" data-combined-layout="mobile">{rows.map(row=><article key={row.rowId} className="min-w-0 rounded-xl border border-slate-200/70 p-3 dark:border-slate-700/70">
-      <div className="flex flex-wrap justify-between gap-2"><div className="min-w-0"><h3 className="text-sm font-semibold text-primary">{row.symbol}</h3><p className="text-[11px] text-secondary">{source(row)}</p></div>
+      <div className="flex flex-wrap justify-between gap-2"><div className="min-w-0"><h3 className="text-sm font-semibold text-primary"><TradeSymbol symbol={row.symbol}/></h3><p className="text-[11px] text-secondary">{source(row)}</p></div>
         <p className={`min-w-0 break-all font-cousine text-sm font-bold tabular-nums ${tone(row.totalPL)}`}>{money(row.totalPL)}<small className="block text-[10px] font-normal text-secondary">Known gross P/L</small></p></div>
       <p className="mt-1 break-words text-xs text-secondary">{row.status} | {strategyEvidenceLabel(row.inclusion)}{row.reason ? `: ${strategyEvidenceLabel(row.reason)}` : ""}</p>
       <div className="mt-2 grid grid-cols-2 gap-2">{[
@@ -48,7 +49,7 @@ export default function CombinedLatestTrades({rows,isLoading,available,stale,pag
       <table className="w-full min-w-[800px] table-fixed"><caption className="sr-only">One stored cohort, gross before fees. UTC dates. Original Recorded P/L is unqualified.</caption>
         <colgroup><col className="w-[17%]"/><col className="w-[13%]"/><col className="w-[13%]"/><col className="w-[9%]"/><col className="w-[10%]"/><col className="w-[12%]"/><col className="w-[12%]"/><col className="w-[14%]"/></colgroup>
         <thead className="sticky top-0 z-10 bg-slate-100/95 dark:bg-slate-900/95"><tr>{["Symbol / source","Buy date","Sell date","Days","Shares","Entry price","Exit price","Known gross P/L"].map(label=><th key={label} className="px-2 py-2 text-left text-[10px] font-semibold uppercase text-secondary">{label}</th>)}</tr></thead>
-        <tbody>{rows.map(row=><Fragment key={row.rowId}><tr className="text-xs text-primary"><th scope="row" className="px-2 pt-3 text-left align-top">{row.symbol}<small className="block font-normal text-secondary">{source(row)}</small></th>
+        <tbody>{rows.map(row=><Fragment key={row.rowId}><tr className="text-xs text-primary"><th scope="row" className="px-2 pt-3 text-left align-top"><TradeSymbol symbol={row.symbol}/><small className="block font-normal text-secondary">{source(row)}</small></th>
           {[date(row.buyDate),date(row.sellDate),number(row.totalDays),number(row.totalShares),price(row.avgEntryPrice),price(row.priceSold)].map((value,index)=><td key={index} className="break-words px-2 pt-3 align-top font-cousine">{value}</td>)}
           <td className={`break-words px-2 pt-3 align-top font-cousine font-bold ${tone(row.totalPL)}`}>{money(row.totalPL)}</td></tr>
           <tr className="border-b border-slate-200/70 dark:border-slate-700/70"><td colSpan={8} className="px-2 pb-3"><p className="mt-1 text-[11px] text-secondary">{row.status} | {strategyEvidenceLabel(row.inclusion)}{row.reason ? `: ${strategyEvidenceLabel(row.reason)}` : ""}</p><Evidence row={row}/></td></tr>

@@ -103,7 +103,7 @@ describe("stored strategy history presentation contract", () => {
   });
   it("uses the existing theme and separates mobile cards from a contained scrollable table", () => {
     const html=render(source()); expect(html).toContain("jbravo-panel-emerald"); expect(html).toContain('class="mt-3 space-y-3 sm:hidden"');
-    expect(html).toContain("max-w-full overflow-auto sm:block"); expect(html).toContain("min-w-[920px]"); expect(html).toContain("dark:bg-slate-900/95");
+    expect(html).toContain("max-w-full overflow-auto sm:block"); expect(html).toContain("min-w-[720px]"); expect(html).toContain("dark:bg-slate-900/95");
     expect(html).toContain("break-all"); expect(html).toContain("Unknown amounts are not zero");
   });
   it("retains recognition-only scope without claiming current management authority", () => {

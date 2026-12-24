@@ -1,7 +1,9 @@
 import CardShell from "./CardShell";
+import EvidenceDetails from "./EvidenceDetails";
 import Sparkline from "./Sparkline";
 import StatusChip from "./StatusChip";
 import StockLogo from "../ui/StockLogo";
+import LogoAttribution from "../ui/LogoAttribution";
 import { formatCurrency, formatSignedCurrency, formatSignedPercent } from "./formatters";
 
 export interface Position {
@@ -36,7 +38,7 @@ const SummaryTile = ({ label, value, valueTone }: { label: string; value: string
       <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-amber-200/70">
         {label}
       </div>
-      <div className={`mt-1 text-[13px] leading-[18px] ${valueTone}`}>{value}</div>
+      <div className={`mt-1 text-[13px] leading-[18px] break-all ${valueTone}`}>{value}</div>
     </div>
   );
 };
@@ -83,7 +85,7 @@ export default function MonitoringPositionsCard({ positions, available = true, s
     <CardShell className="monitoring-positions border-emerald-400/30 bg-gradient-to-br from-slate-950/95 via-emerald-950/80 to-amber-950/70 p-4 shadow-[0_18px_40px_-24px_rgba(16,185,129,0.5)] sm:p-5">
       <div className="rounded-xl border border-emerald-400/40 bg-gradient-to-r from-slate-950/90 via-emerald-900/90 to-amber-950/80 p-2 shadow-[0_0_24px_-12px_rgba(16,185,129,0.5)] sm:p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-200">
               <svg
                 className="h-5 w-5"
@@ -99,7 +101,7 @@ export default function MonitoringPositionsCard({ positions, available = true, s
                 <circle cx="12" cy="12" r="3" />
               </svg>
             </div>
-            <div className="flex flex-col">
+            <div className="flex min-w-0 flex-col">
               <h3 className="text-[15px] font-bold leading-[22px] text-white">
                 Monitoring Positions
               </h3>
@@ -110,7 +112,10 @@ export default function MonitoringPositionsCard({ positions, available = true, s
         </div>
       </div>
 
-      <p className="mt-2 break-words text-xs text-secondary">Source: Alpaca | Status: {sourceStatus ?? (available ? "available" : "unavailable")} | Observed UTC: {observedAt ?? "unknown"}</p>
+      <p role="status" className="mt-2 text-xs text-secondary">Alpaca: {sourceStatus ?? (available ? "available" : "unavailable")}</p>
+      <EvidenceDetails label="Position source evidence">
+        <p>Source: Alpaca | Status: {sourceStatus ?? (available ? "available" : "unavailable")} | Observed UTC: {observedAt ?? "unknown"}</p>
+      </EvidenceDetails>
       <div className="mt-3 flex flex-col gap-3">
         <div className="monitoring-position-heading text-[11px] font-bold uppercase tracking-[0.08em] text-cyan-200/70">
           <span>Position</span>
@@ -142,7 +147,7 @@ export default function MonitoringPositionsCard({ positions, available = true, s
                   <div className="monitoring-position-row">
                     <div className="flex min-w-0 items-center gap-2">
                       <StockLogo symbol={displaySymbol} logoUrl={position.logoUrl} />
-                      <div className="min-w-0 break-words">
+                      <div className="min-w-0 break-all">
                         <div className="text-[13px] font-bold leading-[18px] text-slate-100">
                           {displaySymbol}
                         </div>
@@ -201,6 +206,7 @@ export default function MonitoringPositionsCard({ positions, available = true, s
             valueTone={plToneClass(portfolioPercent)}
           />
         </div>
+        <LogoAttribution />
       </div>
     </CardShell>
   );

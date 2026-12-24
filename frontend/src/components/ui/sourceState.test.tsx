@@ -41,6 +41,39 @@ describe("business source state", () => {
     expect(row.trailingStop).toBeNull();
     expect(normalizeLeaderboardPayload({ rows: [{ symbol: "AAA", pl: null }] })).toEqual([]);
   });
+  it("rejects malformed numeric input without losing real decimal values", () => {
+    for (const value of [" ", "\t\n", "\u00a0", [], [null], [0], ["12"], {}, new Number(0),
+      false, "0x10", "0b10", "0o10", "Infinity", "NaN", "1_000", "1,000", "1e309"]) {
+      expect(finiteNumber(value)).toBeNull();
+    }
+    for (const [input, output] of [[0, 0], ["0", 0], [" 0.00 ", 0], ["-0.5", -0.5],
+      ["+.5", 0.5], ["1.", 1], ["1e-3", 0.001], ["-2E+3", -2000], [2.5, 2.5]] as const) {
+      expect(finiteNumber(input)).toBe(output);
+    }
+  });
+  it("renders malformed broker amounts and stop estimates as unknown, not zero", () => {
+    const row = toPositionRow({ symbol: "AAA", qty: [], entryPrice: 12, currentPrice: 13,
+      dollarPL: " ", trailingStop: [null], capturedPL: "\t" });
+    expect(row.shares).toBeNull();
+    expect(row.openPL).toBeNull();
+    expect(row.trailingStop).toBeNull();
+    expect(row.capturedPL).toBeNull();
+    const html = renderToStaticMarkup(<PositionsTab positions={[row]} logs={[]} summary={{
+      totalShares: finiteNumber([]), totalOpenPL: finiteNumber(" "), avgDaysHeld: null,
+      totalCapturedPL: finiteNumber([null]) }} />);
+    expect(html).toContain("$13.00");
+    expect(html).toContain("--");
+    expect(html).not.toContain("$0.00");
+  });
+  it("rejects malformed recorded trade stats instead of interpreting them as zero", () => {
+    const row = { key: "all", label: "ALL", winRatePct: 1, totalPL: 0, tradesCount: 100,
+      topTrade: { symbol: "AAA", pl: 0 }, worstLoss: { symbol: "BBB", pl: -1 } };
+    for (const bad of [" ", [], [0], "0x0"]) {
+      expect(normalizeStatsPayload({ ok: true, rows: [{ ...row, winRatePct: bad }] })).toEqual([]);
+      expect(normalizeStatsPayload({ ok: true, rows: [{ ...row, totalPL: bad }] })).toEqual([]);
+    }
+    expect(normalizeStatsPayload({ ok: true, rows: [row] })[0].totalPL).toBe(0);
+  });
   it("does not show zero exposure or empty broker confirmation on failed load", () => {
     const html = renderToStaticMarkup(<PositionsTab positions={[]} logs={[]} available={false} hasError
       logsAvailable={false} summary={{ totalShares: null, totalOpenPL: null, avgDaysHeld: null, totalCapturedPL: null }} />);
