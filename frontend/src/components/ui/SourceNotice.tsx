@@ -5,6 +5,7 @@ export default function SourceNotice({ label, kind, payload, freshness, received
     <strong>{label}: {kind.toUpperCase()}</strong>
     {kind === "held" ? " — validated performance is held; physical history below remains separate." : null}
     {kind === "unavailable" ? " — source could not establish current data; this is not a zero balance or empty ledger." : null}
+    {kind === "unavailable" && payload?.source === "alpaca" && payload?.source_detail === "http_401" ? <div>Broker authentication unavailable (HTTP 401). Current values cannot be verified.</div> : null}
     {kind === "stale" ? " — last known values; current source freshness is unverified." : null}
     {freshness === "stale" && kind !== "stale" ? <div>Last successful read is stale; business status remains {kind.toUpperCase()}.</div> : null}
     <div>Source: {String(payload?.source ?? "unknown")} | Last successful read (UTC): {receivedAt ?? "unknown"}</div>

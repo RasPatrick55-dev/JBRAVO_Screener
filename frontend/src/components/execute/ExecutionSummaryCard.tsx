@@ -79,16 +79,16 @@ export default function ExecutionSummaryCard({ summary, isLoading, hasError, las
       },
       {
         key: "submitted",
-        label: "Submitted",
+        label: "Submitted at run",
         value: formatNumber(summary?.submitted),
         subValue: "Orders",
         tone: "text-emerald-700 dark:text-emerald-300",
       },
       {
         key: "filled",
-        label: "Filled",
+        label: "Filled at run",
         value: formatNumber(summary?.filled),
-        subValue: "Completed",
+        subValue: "Historical snapshot, not current fills",
         tone: "text-emerald-700 dark:text-emerald-300",
       },
       {
@@ -145,7 +145,7 @@ export default function ExecutionSummaryCard({ summary, isLoading, hasError, las
                 : "bg-slate-500/10 text-slate-600 dark:text-slate-400 outline-slate-500/45"
             }`}
           >
-            Success
+            Snapshot read
           </span>
           <span
             className={`${basePillClass} ${
@@ -181,7 +181,7 @@ export default function ExecutionSummaryCard({ summary, isLoading, hasError, las
       </div>
 
       {ready ? <div className="mt-3 space-y-1 text-[11px] text-secondary">
-        <p>Run metrics source: {summary?.source || "unknown"}.{lastExecutionReceipt ? ` ${taskFreshness === "current" ? "Actual" : "Last known"} receipt status: ${receiptOutcome}.` : ""}</p>
+        <p>Executor snapshot as of {summary?.last_run_utc || "unknown"}; source: {summary?.source || "unknown"}. It is not live broker order or fill evidence.{lastExecutionReceipt ? ` ${taskFreshness === "current" ? "Actual" : "Last known"} receipt status: ${receiptOutcome}.` : ""}</p>
         <p>Lifecycle owner: {scheduleVerified ? schedule.lifecycle_owner || "unknown" : "unknown"}.</p>
         <p>Cancellation policy: {scheduleVerified ? schedule.cancellation_policy?.replace(/_/g, " ") || "unknown" : "unknown"}. Deadline: {scheduleVerified && schedule.cancellation_deadline_status === "verified" ? schedule.cancellation_deadline || "unknown" : "unknown"}.</p>
         {scheduleVerified && schedule.legacy_cancel_after_min_is_deadline === false ? <p>Legacy cancel-after-min {schedule.legacy_cancel_after_min ?? "unknown"} is a compatibility flag, not the cancellation deadline.</p> : null}
@@ -196,4 +196,3 @@ export default function ExecutionSummaryCard({ summary, isLoading, hasError, las
     </section>
   );
 }
-

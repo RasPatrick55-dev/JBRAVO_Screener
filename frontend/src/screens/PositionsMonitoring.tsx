@@ -60,7 +60,7 @@ export default function PositionsMonitoring({ activeTab, onTabSelect }: { active
     <NavbarDesktop tabs={navTabs} rightBadges={badges} onTabSelect={onTabSelect} />
     <main className="mx-auto max-w-7xl space-y-4 px-4 pb-12 pt-[calc(var(--app-nav-height,208px)+16px)]">
       <SourceNotice label="Broker positions" {...positions} />
-      <p className="text-sm text-secondary">Alpaca broker marks only. PostgreSQL OPEN trades are not substituted. Optional trailing-stop, days-held and captured-P/L enrichment is deferred and remains unknown.</p>
+      <p className="text-sm text-secondary">Alpaca broker marks only. PostgreSQL OPEN trades are not substituted. Optional trailing-stop, days-held and estimated P/L at stop enrichment is deferred and remains unknown.</p>
       <div role="status" className="rounded-lg border border-slate-500/40 p-3 text-sm text-secondary">
         <strong>Latest monitor cycle: {monitorStatus}</strong>
         {monitorObserved ? <div>Observed (UTC): {monitorObserved} · Events: {monitorEventCount ?? "unknown"}</div> : null}

@@ -741,6 +741,7 @@ export default function DashboardHealth({ activeTab, onTabSelect }: DashboardHea
         },
         ordersPlaced,
         totalValue: fills24h.value,
+        fillObservedAt: typeof executeOrdersSource.payload?.observed_at === "string" ? executeOrdersSource.payload.observed_at : null,
         successRate,
         isCycleComplete: executeCycleComplete,
         status: executorState,
@@ -771,6 +772,7 @@ export default function DashboardHealth({ activeTab, onTabSelect }: DashboardHea
     executeTaskSource.freshness,
     executeTaskSource.receivedAt,
     executeOrdersSummary,
+    executeOrdersSource.payload?.observed_at,
     executeOrdersSummary?.source,
     executeOrdersSummary?.fill_count,
     executeOrdersSummary?.total_value,
@@ -1006,6 +1008,3 @@ export default function DashboardHealth({ activeTab, onTabSelect }: DashboardHea
     </div>
   );
 }
-
-
-

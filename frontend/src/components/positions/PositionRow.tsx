@@ -69,7 +69,7 @@ export function PositionRowMobile({
         <MobileField label="Entry Price" value={formatCurrency(entryPrice)} />
         <MobileField label="Current Price" value={formatCurrency(currentPrice)} />
         <MobileField label="Trailing Stop" value={formatCurrency(trailingStop)} />
-        <MobileField label="Captured P/L" value={formatSignedCurrency(capturedPL)} toneClass={plToneClass(capturedPL)} />
+        <MobileField label="Est. P/L at stop" value={formatSignedCurrency(capturedPL)} toneClass={plToneClass(capturedPL)} />
       </div>
     </div>
   );
