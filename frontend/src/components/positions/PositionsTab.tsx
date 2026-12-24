@@ -20,7 +20,7 @@ const columnLabels = [
   "Total P/L",
   "Days",
   "Trailing Stop",
-  "Captured P/L",
+  "Est. P/L at stop",
 ];
 
 const skeletonKey = ["skeleton-1", "skeleton-2"];
@@ -62,6 +62,7 @@ export default function PositionsTab({
         <p className="text-sm text-secondary sm:text-base">
           Monitor your open positions, performance metrics, and trading activity
         </p>
+        <p className="text-xs text-secondary">Est. P/L at stop means estimated gross profit or loss if filled at the displayed stop price, before costs. It is not realized or guaranteed. Missing stop data is unavailable; a regular-hours-only stop does not protect extended-hours fills.</p>
       </header>
 
       {hasError ? (

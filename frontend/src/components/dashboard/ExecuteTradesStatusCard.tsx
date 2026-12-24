@@ -12,6 +12,7 @@ export interface ExecuteTradesStatusCardProps {
   successRate: number;
   isCycleComplete: boolean;
   marketNote?: string | null;
+  fillObservedAt?: string | null;
   status?: ProcessStatus;
   lastScheduledAttempt?: ScheduledAttempt | null;
   taskSource?: TaskEvidenceSource;
@@ -30,6 +31,7 @@ export default function ExecuteTradesStatusCard({
   totalValue,
   isCycleComplete,
   marketNote,
+  fillObservedAt,
   status,
   lastScheduledAttempt,
   taskSource,
@@ -164,7 +166,9 @@ export default function ExecuteTradesStatusCard({
         <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-amber-200">
           Buy fill executions (24h)
         </div>
-        <p className="mt-1 text-[10px] text-amber-200/80">Observed broker executions; late-reported fills may appear on refresh.</p>
+        <p className="mt-1 text-[10px] text-amber-200/80">Observed broker executions; late-reported fills may appear on refresh. Not unique orders or executor-run totals.</p>
+        {!Number.isFinite(ordersPlaced) || !Number.isFinite(totalValue) ? <div role="status" className="mt-1 text-xs text-amber-100">Broker fill activity unavailable; this is not zero fills.</div> : null}
+        <p className="mt-1 text-[10px] text-amber-200/80">Broker source observed: {fillObservedAt || "unknown"}</p>
         <div className="mt-2 grid grid-cols-2 gap-3">
           <div className="rounded-lg border border-amber-300/50 bg-slate-950/60 p-2 sm:p-2.5">
             <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-amber-200/80">
