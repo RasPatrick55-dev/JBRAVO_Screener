@@ -128,7 +128,7 @@ export default function TradesLeaderboard({
                       <td className="px-2 py-2.5">
                         <div className="flex min-w-0 flex-wrap items-center justify-center gap-2">
                           <div className="scale-90">
-                            <StockLogo symbol={row.symbol} />
+                            <StockLogo symbol={row.symbol} localOnly />
                           </div>
                           <span className="min-w-0 break-all font-arimo font-semibold text-primary">{row.symbol}</span>
                         </div>

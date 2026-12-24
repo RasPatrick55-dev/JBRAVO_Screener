@@ -50,6 +50,23 @@
     "width": 256,
     "height": 256
   },
+  "ARDT": {
+    "ticker": "ARDT",
+    "provider": "Logo.dev",
+    "sourceKind": "OAuth MCP logo API asset",
+    "src": "/assets/company-logos/ARDT-978837fad54a8066daa043d23c2344f909be31a55cdc63c1e6f070b2862837c1.png",
+    "sha256": "978837fad54a8066daa043d23c2344f909be31a55cdc63c1e6f070b2862837c1",
+    "providerBrandId": "brand_xhyfx319e52a91fc92p1ps7ph8",
+    "providerEtag": "b0cf12dea5f4596b4279ef20877e415be6f3c32ac9a9891e1b966ef68f09c57c",
+    "resolution": {
+      "type": "ticker",
+      "value": "ARDT",
+      "method": "security"
+    },
+    "format": "png",
+    "width": 16,
+    "height": 16
+  },
   "AVT": {
     "ticker": "AVT",
     "provider": "Logo.dev",
@@ -151,6 +168,23 @@
     "format": "png",
     "width": 256,
     "height": 256
+  },
+  "ERAS": {
+    "ticker": "ERAS",
+    "provider": "Logo.dev",
+    "sourceKind": "OAuth MCP logo API asset",
+    "src": "/assets/company-logos/ERAS-8201e13dd295075fd4cbda17b14fac1801bd2b7f6fa918a9edd6b04fee5db563.png",
+    "sha256": "8201e13dd295075fd4cbda17b14fac1801bd2b7f6fa918a9edd6b04fee5db563",
+    "providerBrandId": "brand_22mhjcdaah35qfa2yekdfzg4tw",
+    "providerEtag": "b18036488649e7cc8a55b0a02c8b737a87e157eaa35fe16b22cdcad6d1137e9b",
+    "resolution": {
+      "type": "ticker",
+      "value": "ERAS",
+      "method": "security"
+    },
+    "format": "png",
+    "width": 16,
+    "height": 16
   },
   "ETSY": {
     "ticker": "ETSY",
@@ -271,6 +305,23 @@
     "width": 256,
     "height": 256
   },
+  "PRME": {
+    "ticker": "PRME",
+    "provider": "Logo.dev",
+    "sourceKind": "OAuth MCP logo API asset",
+    "src": "/assets/company-logos/PRME-be4492b8aaf43cffc31d0ccd8b61357a9128f5b6ba63504356edc6dd6264c990.png",
+    "sha256": "be4492b8aaf43cffc31d0ccd8b61357a9128f5b6ba63504356edc6dd6264c990",
+    "providerBrandId": "brand_6kspawht114p50betnqs8ke0r8",
+    "providerEtag": "78108a7de2bfe278c6c53fa5a055e339032904c7d5345d98e275de6927ea79d0",
+    "resolution": {
+      "type": "ticker",
+      "value": "PRME",
+      "method": "security"
+    },
+    "format": "png",
+    "width": 33,
+    "height": 33
+  },
   "RTX": {
     "ticker": "RTX",
     "provider": "Logo.dev",
@@ -339,6 +390,40 @@
     "width": 256,
     "height": 256
   },
+  "SIBN": {
+    "ticker": "SIBN",
+    "provider": "Logo.dev",
+    "sourceKind": "OAuth MCP logo API asset",
+    "src": "/assets/company-logos/SIBN-e9a87b9b75654b8c6958a4f363feca0d8fd0ae7bfbaf1a6beb93450aacf18315.png",
+    "sha256": "e9a87b9b75654b8c6958a4f363feca0d8fd0ae7bfbaf1a6beb93450aacf18315",
+    "providerBrandId": "brand_bnk5w10cwn5mk44mgq8sp6fwz4",
+    "providerEtag": "8e7d72f033467a2b9749489169690cbefc670444dd6a24b7e56ce3e41af7aae2",
+    "resolution": {
+      "type": "ticker",
+      "value": "SIBN",
+      "method": "security"
+    },
+    "format": "png",
+    "width": 200,
+    "height": 200
+  },
+  "SKWD": {
+    "ticker": "SKWD",
+    "provider": "Logo.dev",
+    "sourceKind": "OAuth MCP logo API asset",
+    "src": "/assets/company-logos/SKWD-4b02216d903f93232a1c22e37b8a5b9a4f0c89d9e5abbd84ad953c2dd39aba8d.png",
+    "sha256": "4b02216d903f93232a1c22e37b8a5b9a4f0c89d9e5abbd84ad953c2dd39aba8d",
+    "providerBrandId": "brand_jbxa4e6fq93mbcbbwh05941ph4",
+    "providerEtag": "f4fe09c3d8be0de01e9a69c0baa3e00d571009d34d04bf47e688f9919ad57b0d",
+    "resolution": {
+      "type": "ticker",
+      "value": "SKWD",
+      "method": "security"
+    },
+    "format": "png",
+    "width": 200,
+    "height": 200
+  },
   "STRL": {
     "ticker": "STRL",
     "provider": "Logo.dev",
@@ -356,6 +441,57 @@
     "format": "png",
     "width": 256,
     "height": 256
+  },
+  "THC": {
+    "ticker": "THC",
+    "provider": "Logo.dev",
+    "sourceKind": "OAuth MCP logo API asset",
+    "src": "/assets/company-logos/THC-c62c9c0a42740012fd6c35c04f7354c8164d3adfd78467a7e2fb1f71267eead1.png",
+    "sha256": "c62c9c0a42740012fd6c35c04f7354c8164d3adfd78467a7e2fb1f71267eead1",
+    "providerBrandId": "brand_22met13hn12rbd4nt9mm50vxr8",
+    "providerEtag": "7af37b43a72429e14f0d82faa13c92f33afe0096e30d4843a37adbfe47c9eda8",
+    "resolution": {
+      "type": "ticker",
+      "value": "THC",
+      "method": "security"
+    },
+    "format": "png",
+    "width": 200,
+    "height": 200
+  },
+  "V": {
+    "ticker": "V",
+    "provider": "Logo.dev",
+    "sourceKind": "OAuth MCP logo API asset",
+    "src": "/assets/company-logos/V-eed1a9decd8e41cc79943b48a7a856cb4f2695348995a12f5b204b31e3310726.png",
+    "sha256": "eed1a9decd8e41cc79943b48a7a856cb4f2695348995a12f5b204b31e3310726",
+    "providerBrandId": "brand_wjc904a07n2vd59s01szj49bvr",
+    "providerEtag": "b905a1d8423df4e4aeae611d0c3ee0e3ce6d896bc5ab0e43e8f8d9fe2aa41f6e",
+    "resolution": {
+      "type": "ticker",
+      "value": "V",
+      "method": "security"
+    },
+    "format": "png",
+    "width": 256,
+    "height": 256
+  },
+  "WING": {
+    "ticker": "WING",
+    "provider": "Logo.dev",
+    "sourceKind": "OAuth MCP logo API asset",
+    "src": "/assets/company-logos/WING-1b8fbef2ef7136fe4597222e4c4f16c9889b1e84b7fb92ad71b92e190a12c06b.png",
+    "sha256": "1b8fbef2ef7136fe4597222e4c4f16c9889b1e84b7fb92ad71b92e190a12c06b",
+    "providerBrandId": "brand_e8hzsmj90124hd55as790hxzm0",
+    "providerEtag": "d66226b3509c9e2717841c24a72cef05e3ed206e19a0113521bab597d3ca783f",
+    "resolution": {
+      "type": "ticker",
+      "value": "WING",
+      "method": "security"
+    },
+    "format": "png",
+    "width": 180,
+    "height": 180
   },
   "WMG": {
     "ticker": "WMG",

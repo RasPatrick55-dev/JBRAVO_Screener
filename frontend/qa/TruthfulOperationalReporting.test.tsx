@@ -25,22 +25,33 @@ const fillSummary: ExecuteOrdersSummaryResponse = {
   count_unit: "buy_fill_activity_events", value_unit: "USD_buy_fill_notional", coverage: "requested_24h_fill_activity_window",
   coverage_scope: "observed_broker_fill_activities", window_basis: "transaction_time",
   window_boundary: "since_inclusive_until_exclusive", accounting_final: false,
-  since_utc: "2026-02-03T12:00:00Z", until_utc: "2026-02-04T12:00:00Z",
+  since_utc: "2026-02-03T12:00:00Z", until_utc: "2026-02-04T12:00:00Z", observed_at: "2026-02-04T12:00:00Z",
 };
 
+const fixtureClock = Date.parse("2026-02-04T12:00:00Z");
+const atFixtureClock = (summary: ExecuteOrdersSummaryResponse | null) => buyFillSummary(summary, fixtureClock);
 describe("trailing 24-hour buy fill reporting", () => {
+  it("holds stale or future complete windows and mismatched observation stamps", () => {
+    expect(buyFillSummary(fillSummary, fixtureClock + 59_999)).toEqual({ count: 0, value: 0 });
+    expect(buyFillSummary(fillSummary, fixtureClock + 60_000)).toEqual({ count: NaN, value: NaN });
+    expect(buyFillSummary(fillSummary, fixtureClock - 5_001)).toEqual({ count: NaN, value: NaN });
+    expect(buyFillSummary({ ...fillSummary, status: "ready", fill_count: 2, total_value: 25 }, fixtureClock + 60_000)).toEqual({ count: NaN, value: NaN });
+    expect(atFixtureClock({ ...fillSummary, observed_at: null })).toEqual({ count: NaN, value: NaN });
+    expect(atFixtureClock({ ...fillSummary, observed_at: "2026-02-04T12:00:01Z" })).toEqual({ count: NaN, value: NaN });
+  });
   it("keeps a genuine zero count and zero value together, regardless of old submissions", () => {
-    expect(buyFillSummary(fillSummary)).toEqual({ count: 0, value: 0 });
+    expect(atFixtureClock(fillSummary)).toEqual({ count: 0, value: 0 });
     const source = readFileSync(new URL("../src/screens/DashboardHealth.tsx", import.meta.url), "utf8");
     expect(source).toContain("const ordersPlaced = fills24h.count");
     expect(source).toContain("totalValue: fills24h.value");
     expect(source).not.toContain("const ordersPlaced = typeof ordersSubmitted");
     const html = renderToStaticMarkup(<ExecuteTradesStatusCard lastRun={{date:"",start:"",end:"",duration:""}}
-      ordersPlaced={0} totalValue={0} successRate={NaN} isCycleComplete={false} />);
+      ordersPlaced={0} totalValue={0} successRate={NaN} isCycleComplete={false} fillWindowSince={fillSummary.since_utc} fillWindowUntil={fillSummary.until_utc} />);
     expect(html).toContain("Buy fill executions (24h)");
     expect(html).toContain("Buy notional (USD)");
     expect(html).toContain("Observed broker executions; late-reported fills may appear on refresh.");
     expect(html).toContain("$0.00");
+    expect(html).toContain("2026-02-03T12:00:00Z to 2026-02-04T12:00:00Z");
   });
   it.each([
     null, { ...fillSummary, ok: false }, { ...fillSummary, source: "logs" },
@@ -58,16 +69,16 @@ describe("trailing 24-hour buy fill reporting", () => {
     { ...fillSummary, value_unit: "USD_all_orders" },
     { ...fillSummary, since_utc: null }, { ...fillSummary, until_utc: "2026-02-05T12:00:00Z" },
   ])("holds count and value when broker window or scope is not verified: %j", summary => {
-    const result = buyFillSummary(summary);
+    const result = atFixtureClock(summary);
     expect(result.count).toBeNaN(); expect(result.value).toBeNaN();
   });
   it("holds both totals when a fully validated count or notional is unavailable", () => {
-    expect(buyFillSummary({ ...fillSummary, fill_count: 1, total_value: null })).toEqual({ count: NaN, value: NaN });
-    expect(buyFillSummary({ ...fillSummary, fill_count: null, total_value: 107 })).toEqual({ count: NaN, value: NaN });
+    expect(atFixtureClock({ ...fillSummary, fill_count: 1, total_value: null })).toEqual({ count: NaN, value: NaN });
+    expect(atFixtureClock({ ...fillSummary, fill_count: null, total_value: 107 })).toEqual({ count: NaN, value: NaN });
   });
   it("shows fill activity executions, including partials, rather than a completed-order count", () => {
     const executions = { ...fillSummary, status: "ready", fill_count: 3, orders_filled: 1, total_value: 107 };
-    const result = buyFillSummary(executions);
+    const result = atFixtureClock(executions);
     expect(result).toEqual({ count: 3, value: 107 });
     const html = renderToStaticMarkup(<ExecuteTradesStatusCard lastRun={{date:"",start:"",end:"",duration:""}}
       ordersPlaced={result.count} totalValue={result.value} successRate={NaN} isCycleComplete={false} />);
@@ -75,8 +86,8 @@ describe("trailing 24-hour buy fill reporting", () => {
   });
   it("never uses the old order count or an observed incomplete lower bound as the headline", () => {
     const legacy = { ...fillSummary, fill_count: undefined, orders_filled: 7 };
-    expect(buyFillSummary(legacy)).toEqual({ count: NaN, value: NaN });
-    expect(buyFillSummary({ ...fillSummary, ok:false, status:"partial", coverage:"incomplete", fill_count:null, observed_fill_count:13, total_value:null }))
+    expect(atFixtureClock(legacy)).toEqual({ count: NaN, value: NaN });
+    expect(atFixtureClock({ ...fillSummary, ok:false, status:"partial", coverage:"incomplete", fill_count:null, observed_fill_count:13, total_value:null }))
       .toEqual({ count: NaN, value: NaN });
   });
 });
@@ -129,7 +140,7 @@ describe("resource snapshot provenance", () => {
       { label: "File Storage", value: 143.2, used: 1432, quota: 1000, unit: "bytes", source: "saved_snapshot", captured_at: "2026-02-01T00:00:00Z", status: "stale", stale: true },
     ])} />);
     expect(html).toContain("143.2%"); expect(html).toContain("width:100%");
-    expect(html).toContain("STALE · Current usage and quota unverified");
+    expect(html).toContain("STALE Â· Current usage and quota unverified");
     expect(html).not.toContain("Over quota");
     expect(html).toContain("1,432 / 1,000 bytes"); expect(html).toContain("2026-02-01T00:00:00Z");
   });

@@ -275,8 +275,9 @@ def _pythonanywhere_cpu_usage(*, snapshot_reader=None) -> Optional[dict[str, Any
                     percent=cpu.get("percent"),
                     source=snapshot.get("_source") or "snapshot",
                     unit="sec",
-                    captured_at=_usage_first(cpu, "captured_at", "generated_at")
-                    or snapshot.get("generated_at"),
+                    captured_at=(cpu.get("captured_at") if snapshot.get("version") == 2
+                                 else _usage_first(cpu, "captured_at", "generated_at")
+                                 or snapshot.get("generated_at")),
                 ),
                 "next_reset_time": cpu.get("next_reset_time"),
             }
@@ -297,8 +298,9 @@ def _pythonanywhere_file_storage_usage(*, snapshot_reader=None) -> Optional[dict
                 quota=None if quota_unverified else _usage_first(storage, "limit_bytes", "file_quota_bytes", "limit"),
                 percent=None if quota_unverified else _usage_first(storage, "percent", "file_storage_percent"),
                 source=snapshot.get("_source") or "snapshot",
-                captured_at=_usage_first(storage, "captured_at", "generated_at")
-                or snapshot.get("generated_at"),
+                captured_at=(storage.get("captured_at") if snapshot.get("version") == 2
+                                 else _usage_first(storage, "captured_at", "generated_at")
+                                 or snapshot.get("generated_at")),
             )
 
     direct_pct = _to_float(os.environ.get("PYTHONANYWHERE_FILE_STORAGE_PCT"))
@@ -319,8 +321,9 @@ def _pythonanywhere_postgres_usage(*, snapshot_reader=None) -> Optional[dict[str
                 quota=None if quota_unverified else _usage_first(storage, "limit_bytes", "pg_quota_bytes", "limit"),
                 percent=None if quota_unverified else _usage_first(storage, "pg_storage_percent", "percent"),
                 source=snapshot.get("_source") or "snapshot",
-                captured_at=_usage_first(storage, "captured_at", "generated_at")
-                or snapshot.get("generated_at"),
+                captured_at=(storage.get("captured_at") if snapshot.get("version") == 2
+                                 else _usage_first(storage, "captured_at", "generated_at")
+                                 or snapshot.get("generated_at")),
             )
 
     direct_pct = _to_float(os.environ.get("PYTHONANYWHERE_POSTGRES_PCT"))
@@ -5898,21 +5901,15 @@ def _json_no_store(payload: Mapping[str, Any] | list[Any]) -> Response:
 
 @server.route("/api/pythonanywhere/resources")
 def api_pythonanywhere_resources():
+    from dashboards.provider_storage_receipt import configured_meters, prefer_provider_meter, SCOPES
     resources: list[dict[str, Any]] = []
-    snapshot = _pythonanywhere_usage_snapshot()
-
-    def snapshot_reader():
-        return snapshot
-
-    cpu = _pythonanywhere_cpu_usage(snapshot_reader=snapshot_reader)
+    # Existing CPU read remains independent; never read old storage measurements
+    # or calculate DB-only usage as a fallback for official provider quotas.
+    cpu = _pythonanywhere_cpu_usage()
     if cpu:
         resources.append(cpu)
-    file_usage = _pythonanywhere_file_storage_usage(snapshot_reader=snapshot_reader)
-    if file_usage:
-        resources.append(file_usage)
-    postgres_usage = _pythonanywhere_postgres_usage(snapshot_reader=snapshot_reader)
-    if postgres_usage:
-        resources.append(postgres_usage)
+    meters = configured_meters()
+    resources.extend(prefer_provider_meter({"label":label}, meters, label) for label in SCOPES)
     present = [row for row in resources if row.get("value") is not None or row.get("used") is not None]
     status = ("ready" if all(row.get("status") == "fresh" for row in resources) else "partial") if present else "unavailable"
     return _json_no_store({"ok": bool(present), "status": status, "resources": resources})
@@ -6406,7 +6403,9 @@ def api_pipeline_task():
     from scripts.strategy_pipeline import enabled
     if enabled(BASE_DIR):
         from dashboards.operational_status import pipeline_task
-        return _json_no_store(pipeline_task(BASE_DIR))
+        from dashboards.scheduled_attempt_receipt import configured_attempt
+        _, attempt = configured_attempt("primary")
+        return _json_no_store(dict(pipeline_task(BASE_DIR), last_scheduled_attempt=attempt))
     payload = _parse_task_log(Path(TASK_LOG_PATH))
     return jsonify(payload)
 
@@ -6416,7 +6415,9 @@ def api_execute_task():
     from scripts.strategy_pipeline import enabled
     if enabled(BASE_DIR):
         from dashboards.operational_status import execute_task
-        return _json_no_store(execute_task(BASE_DIR, scheduled_log=_fetch_pythonanywhere_execute_task_log()))
+        from dashboards.scheduled_attempt_receipt import configured_attempt
+        _, attempt = configured_attempt("execute")
+        return _json_no_store(dict(execute_task(BASE_DIR, scheduled_log=None), last_scheduled_attempt=attempt))
     payload = _parse_task_log(
         Path(EXECUTE_TASK_LOG_PATH), fetcher=_fetch_pythonanywhere_execute_task_log
     )

@@ -4,6 +4,7 @@ import verifiedLogoAssets from "./stockLogoAssets.json";
 interface StockLogoProps {
   symbol: string;
   logoUrl?: string;
+  localOnly?: boolean;
 }
 
 /** CDN keys are publishable pk_ values; secret sk_ API keys must never enter an image URL. */
@@ -114,7 +115,7 @@ export function StockLogoImage({ symbol, src }: { symbol: string; src: string | 
           src={src}
           alt=""
           aria-hidden="true"
-          className={"absolute inset-0 h-8 w-8 rounded-md border jbravo-border-success bg-slate-50 object-contain p-1 " + (status === "loaded" ? "opacity-100" : "opacity-0")}
+          className={"absolute inset-0 h-8 w-8 rounded-md border jbravo-border-success bg-slate-50 p-1 " + ((symbol === "ARDT" && src === verifiedLogoAssets.ARDT.src || symbol === "ERAS" && src === verifiedLogoAssets.ERAS.src) ? "object-scale-down " : "object-contain ") + (status === "loaded" ? "opacity-100" : "opacity-0")}
           onLoad={(event) => {
             const valid = event.currentTarget.naturalWidth >= 2 && event.currentTarget.naturalHeight >= 2;
             setStatus(current => current === "loading" || current === "delayed" ? (valid ? "loaded" : "fallback") : current);
@@ -136,8 +137,8 @@ export function StockLogoImage({ symbol, src }: { symbol: string; src: string | 
 }
 
 /** Use an existing Logo.dev publishable key at UI build time; no server secret is needed. */
-export default function StockLogo({ symbol, logoUrl }: StockLogoProps) {
+export default function StockLogo({ symbol, logoUrl, localOnly = false }: StockLogoProps) {
   const ticker = normalizeLogoSymbol(symbol);
-  const src = stockLogoAssetSource(ticker) ?? stockLogoSource(ticker, logoUrl);
+  const src = stockLogoAssetSource(ticker) ?? (localOnly ? null : stockLogoSource(ticker, logoUrl));
   return <StockLogoImage key={`${ticker}|${src ?? ""}`} symbol={ticker} src={src} />;
 }

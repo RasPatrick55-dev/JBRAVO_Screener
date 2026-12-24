@@ -103,6 +103,59 @@ describe("execution task evidence freshness", () => {
     expect(html).not.toContain("Last scheduled attempt: RUNNING");
   });
 
+  describe("dashboard scheduled job versus immutable executor-exit status", () => {
+    const verified = {ok:true,source:"pythonanywhere_schedule_log",status:"COMPLETED",
+      started_utc:"2026-02-04T07:55:07Z",finished_utc:"2026-02-04T09:00:08Z",rc:0,
+      duration_seconds:3900.87,observed_at:"2026-02-04T12:00:00Z"};
+    const current = {kind:"ready" as const,freshness:"current" as const,receivedAt:"2026-02-04T12:00:00Z"};
+    const render = (attempt: typeof verified | null, source: typeof current | {kind:"stale";freshness:"stale";receivedAt:string} = current) =>
+      renderToStaticMarkup(<ExecuteTradesStatusCard
+        lastRun={{date:"Feb 4",start:"07:55",end:"09:00",duration:"1h 5m 1s"}}
+        ordersPlaced={5} totalValue={8856.23} successRate={NaN} isCycleComplete={false}
+        status="PENDING" receiptFinishedAt="2026-02-04T09:00:07Z" lastScheduledAttempt={attempt} taskSource={source}/>);
+    it("shows completed scheduler and specifically historical pending confirmation at exit, separate broker fills", () => {
+      vi.useFakeTimers(); vi.setSystemTime(new Date("2026-02-04T12:00:01Z"));
+      const html=render(verified);
+      expect(html).toContain(">SCHEDULED COMPLETED<");
+      expect(html).toContain("At executor exit: pending confirmation (2026-02-04T09:00:07Z)");
+      expect(html).toContain("Buy fill executions (24h)");
+      expect(html).toContain(">5<");
+      expect(html).not.toContain("Last Execution Receipt: SCHEDULED COMPLETED");
+    });
+    it.each([
+      {...verified,observed_at:""},
+      {...verified,observed_at:"2026-02-03T11:59:59Z"},
+      {...verified,observed_at:"2026-02-04T12:00:02Z"},
+      {...verified,source:"executor_receipt"},
+      {...verified,rc:1},
+      {...verified,duration_seconds:12},
+      null,
+    ])("does not promote unavailable, expired, future, or malformed provider attempt %j", attempt => {
+      vi.useFakeTimers(); vi.setSystemTime(new Date("2026-02-04T12:00:01Z"));
+      const html=render(attempt);
+      expect(html).not.toContain(">SCHEDULED COMPLETED<");
+      expect(html).toContain("At executor exit: pending confirmation");
+    });
+    it("never promotes retained completed scheduler result from stale transport", () => {
+      vi.useFakeTimers(); vi.setSystemTime(new Date("2026-02-04T12:00:01Z"));
+      const html=render(verified,{kind:"stale",freshness:"stale",receivedAt:current.receivedAt});
+      expect(html).toContain(">STALE<");
+      expect(html).not.toContain(">SCHEDULED COMPLETED<");
+      expect(html).toContain("Last Known Execution Receipt: STALE");
+    });
+  });
+
+  it("does not promote an expired persisted RUNNING observation on a fresh HTTP response", () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date("2026-02-04T12:01:01Z"));
+    const html = renderToStaticMarkup(<ScheduledAttemptNotice compact
+      attempt={{...payload.last_scheduled_attempt,observed_at:"2026-02-04T12:00:00Z"}}
+      taskSource={{kind:"ready",freshness:"current",receivedAt:"2026-02-04T12:01:01Z"}} />);
+    expect(html).toContain("STALE EVIDENCE");
+    expect(html).toContain("Provider attempt observation expired");
+    expect(html).toContain("2026-02-04T12:00:00Z");
+    expect(html).not.toContain("Last scheduled attempt: RUNNING");
+  });
+
   it("fails closed when a notice receives a record without source evidence", () => {
     const html = renderToStaticMarkup(<ScheduledAttemptNotice attempt={payload.last_scheduled_attempt} />);
     expect(html).toContain("Last scheduled attempt: UNAVAILABLE");

@@ -1,4 +1,5 @@
 import MonitoringLogsPanel, { type MonitoringLogItem } from "./MonitoringLogsPanel";
+import LogoAttribution from "../ui/LogoAttribution";
 import PositionRow, { PositionRowMobile, type PositionRowProps } from "./PositionRow";
 import PositionSummary, { type PositionSummaryProps } from "./PositionSummary";
 
@@ -140,6 +141,7 @@ export default function PositionsTab({
             {isLoading ? "Loading positions" : available ? `${positions.length} open broker positions loaded` : "Position count unknown"}
           </div>
         </div>
+        <LogoAttribution />
       </section>
 
       <section className="overflow-visible rounded-xl">

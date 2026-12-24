@@ -8,6 +8,10 @@ describe("source-bound OAuth API logo assets", () => {
   it.each(Object.keys(assets))("uses the matching local asset for %s without credentials", ticker => {
     expect(StockLogo({symbol:ticker}).props.src).toBe(assets[ticker as keyof typeof assets].src);
   });
+  it("keeps 16px ARDT and ERAS provider marks at native size", () => {
+    expect(image(frame("ARDT",assets.ARDT.src))!.props.className).toContain("object-scale-down");
+    expect(image(frame("ERAS",assets.ERAS.src))!.props.className).toContain("object-scale-down");
+  });
   it("contains nonsquare marks on a light backing without stretching or layout changes", () => {
     for (const ticker of ["RTX","SGI"]) {
       const node=frame(ticker,stockLogoAssetSource(ticker));
@@ -43,6 +47,12 @@ describe("source-bound OAuth API logo assets", () => {
     image(node)!.props.onError();
     expect(html("STRL",assets.STRL.src)).toContain("STRL ticker; logo unavailable");
     expect(image(frame("STRL",assets.STRL.src))).toBeUndefined();
+  });
+  it("uses real verified local logo and refuses network fallback when Trades requests local-only", () => {
+    expect(StockLogo({symbol:"STRL",localOnly:true}).props.src).toBe(assets.STRL.src);
+    expect(StockLogo({symbol:"SYN",logoUrl:"https://img.logo.dev/ticker/SYN?token=pk_fictional_test",localOnly:true}).props.src).toBeNull();
+    for(const ticker of ["ARDT","SKWD","SIBN","WING","V","THC","PRME","ERAS"] as const) expect(StockLogo({symbol:ticker,localOnly:true}).props.src).toBe(assets[ticker].src);
+    expect(StockLogo({symbol:"ARDT",localOnly:true}).props.symbol).toBe("ARDT");
   });
   it("resets correctly between a mapped and an unmapped symbol while identical renders stay stable", () => {
     const local=StockLogo({symbol:"STRL"}),same=StockLogo({symbol:" strl "}),missing=StockLogo({symbol:"SYN"});
