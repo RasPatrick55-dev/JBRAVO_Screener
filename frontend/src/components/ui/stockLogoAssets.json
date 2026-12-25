@@ -322,6 +322,23 @@
     "width": 33,
     "height": 33
   },
+  "PTCT": {
+    "ticker": "PTCT",
+    "provider": "Logo.dev",
+    "sourceKind": "OAuth MCP logo API asset",
+    "src": "/assets/company-logos/PTCT-464828938c9a41865c87d071241cde3f2bf825dd7626a018e08b8f4a1db95365.png",
+    "sha256": "464828938c9a41865c87d071241cde3f2bf825dd7626a018e08b8f4a1db95365",
+    "providerBrandId": "brand_4qgpm49ccx7m5bfyemev2z8y04",
+    "providerEtag": "b65426e8eeb3c1d2fe3eddfee2f514654788af9a4cd983d0b6a891628c082e45",
+    "resolution": {
+      "type": "ticker",
+      "value": "PTCT",
+      "method": "security"
+    },
+    "format": "png",
+    "width": 192,
+    "height": 192
+  },
   "RTX": {
     "ticker": "RTX",
     "provider": "Logo.dev",

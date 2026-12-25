@@ -3,16 +3,16 @@ import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import assets from "../src/components/ui/stockLogoAssets.json";
 
-// These eight provider-permitted product self-hosting files are provided only through the
+// These nine provider-permitted product self-hosting files are provided only through the
 // separately qualified private deployment overlay, not redistributed in Git.
-const privateOverlaySymbols = new Set(["ARDT", "ERAS", "PRME", "SIBN", "SKWD", "THC", "V", "WING"]);
+const privateOverlaySymbols = new Set(["ARDT", "ERAS", "PRME", "PTCT", "SIBN", "SKWD", "THC", "V", "WING"]);
 const requirePrivate = process.env.JBRAVO_REQUIRE_PRIVATE_LOGOS === "1";
 
 describe("Stored Logo.dev asset byte contract", () => {
-  it("covers exactly the 32 observed ticker mappings without duplicate paths", () => {
-    const expected="ALGT AMC APH ARDT AVT CRC CRM DT ELAN ENVA ERAS ETSY FULT GDS IESC MOD MUR PATH PRME RTX RYTM SGI SHLS SIBN SKWD STRL THC V WING WMG WULF YPF".split(" ");
+  it("covers exactly the 33 observed ticker mappings without duplicate paths", () => {
+    const expected="ALGT AMC APH ARDT AVT CRC CRM DT ELAN ENVA ERAS ETSY FULT GDS IESC MOD MUR PATH PRME PTCT RTX RYTM SGI SHLS SIBN SKWD STRL THC V WING WMG WULF YPF".split(" ");
     expect(Object.keys(assets).sort()).toEqual(expected);
-    expect(new Set(Object.values(assets).map(asset=>asset.src)).size).toBe(32);
+    expect(new Set(Object.values(assets).map(asset=>asset.src)).size).toBe(33);
   });
   for (const [ticker,asset] of Object.entries(assets)) {
     it(`verifies ${ticker} exact provider ticker binding and source metadata`, () => {
@@ -34,9 +34,9 @@ describe("Stored Logo.dev asset byte contract", () => {
       expect(bytes.readUInt32BE(20)).toBe(asset.height);
     });
   }
-  it("requires all 32 exact assets when deployment qualification is requested", () => {
+  it("requires all 33 exact assets when deployment qualification is requested", () => {
     if (requirePrivate) {
-      expect(Object.values(assets).filter(asset=>existsSync("public"+asset.src))).toHaveLength(32);
+      expect(Object.values(assets).filter(asset=>existsSync("public"+asset.src))).toHaveLength(33);
     } else {
       expect(Object.entries(assets).filter(([ticker,asset])=>!privateOverlaySymbols.has(ticker) && !existsSync("public"+asset.src))).toHaveLength(0);
     }
