@@ -51,7 +51,7 @@ describe("source-bound OAuth API logo assets", () => {
   it("uses real verified local logo and refuses network fallback when Trades requests local-only", () => {
     expect(StockLogo({symbol:"STRL",localOnly:true}).props.src).toBe(assets.STRL.src);
     expect(StockLogo({symbol:"SYN",logoUrl:"https://img.logo.dev/ticker/SYN?token=pk_fictional_test",localOnly:true}).props.src).toBeNull();
-    for(const ticker of ["ARDT","SKWD","SIBN","WING","V","THC","PRME","ERAS"] as const) expect(StockLogo({symbol:ticker,localOnly:true}).props.src).toBe(assets[ticker].src);
+    for(const ticker of ["ARDT","SKWD","SIBN","WING","V","THC","PRME","ERAS","PTCT"] as const) expect(StockLogo({symbol:ticker,localOnly:true}).props.src).toBe(assets[ticker].src);
     expect(StockLogo({symbol:"ARDT",localOnly:true}).props.symbol).toBe("ARDT");
   });
   it("resets correctly between a mapped and an unmapped symbol while identical renders stay stable", () => {
