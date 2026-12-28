@@ -18,6 +18,8 @@ describe("source-bound OAuth API logo assets", () => {
       expect(image(node)!.props.className).toContain("object-contain");
       expect(image(node)!.props.className).toContain("bg-slate-50");
       expect(image(node)!.props.className).toContain("h-8 w-8");
+      expect(image(node)!.props.className.split(/\s+/)).toContain("p-px");
+      expect(image(node)!.props.className.split(/\s+/)).not.toContain("p-1");
     }
   });
   it("uses the exact STRL export without credentials or an invented company/domain", () => {
