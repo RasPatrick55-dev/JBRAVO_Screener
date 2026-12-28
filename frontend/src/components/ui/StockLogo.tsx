@@ -115,7 +115,7 @@ export function StockLogoImage({ symbol, src }: { symbol: string; src: string | 
           src={src}
           alt=""
           aria-hidden="true"
-          className={"absolute inset-0 h-8 w-8 rounded-md border jbravo-border-success bg-slate-50 p-1 " + ((symbol === "ARDT" && src === verifiedLogoAssets.ARDT.src || symbol === "ERAS" && src === verifiedLogoAssets.ERAS.src) ? "object-scale-down " : "object-contain ") + (status === "loaded" ? "opacity-100" : "opacity-0")}
+          className={"absolute inset-0 h-8 w-8 rounded-md border jbravo-border-success bg-slate-50 p-px " + ((symbol === "ARDT" && src === verifiedLogoAssets.ARDT.src || symbol === "ERAS" && src === verifiedLogoAssets.ERAS.src) ? "object-scale-down " : "object-contain ") + (status === "loaded" ? "opacity-100" : "opacity-0")}
           onLoad={(event) => {
             const valid = event.currentTarget.naturalWidth >= 2 && event.currentTarget.naturalHeight >= 2;
             setStatus(current => current === "loading" || current === "delayed" ? (valid ? "loaded" : "fallback") : current);
