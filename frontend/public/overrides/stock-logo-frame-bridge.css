@@ -1,0 +1,4 @@
+/* Transitional static bridge for PR831 (p-1 -> p-px); remove index link on normal rebuilt release. */
+span.relative.h-8.w-8.flex-shrink-0[role="img"] > img.absolute.inset-0.h-8.w-8.rounded-md.border.jbravo-border-success.bg-slate-50.p-1[aria-hidden="true"][alt=""]:is(.object-contain,.object-scale-down) {
+  padding: 1px;
+}
