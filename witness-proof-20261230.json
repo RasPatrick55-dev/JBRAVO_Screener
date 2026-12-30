@@ -1,1 +1,1 @@
-{"schema":"synthetic-witness-proof-v1","synthetic":true,"sequence":0,"consumed":[],"deployment_authorized":false}
+{"schema":"synthetic-witness-proof-v1","synthetic":true,"sequence":1,"consumed":["4e05b2074c697147f49f3f5c53a6b5f6c095dcf2dfba5ebe2eeb497b2533413d"],"candidate_digest":"ace095796f0cbfcbaca3b9e3d95c976b177a7c973db46908a7b5a58a4f30bd8a","deployment_authorized":false}
