@@ -1,0 +1,62 @@
+name: Pipeline conventional fictional handoff only
+on:
+  push:
+    branches: [codex/pipeline-conventional-handoff-once-20270101]
+    paths:
+      - .github/workflows/pipeline-conventional-handoff-once.yml
+      - ci/pipeline-conventional-handoff/**
+permissions: {}
+concurrency:
+  group: pipeline-conventional-handoff-once-20270101
+  cancel-in-progress: false
+jobs:
+  fictional:
+    if: ${{ true && github.repository == 'RasPatrick55-dev/JBRAVO_Screener' && github.event_name == 'push' && github.ref == 'refs/heads/codex/pipeline-conventional-handoff-once-20270101' && github.event.created == true && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - name: Fixed conventional fictional handoff only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REPOSITORY" = RasPatrick55-dev/JBRAVO_Screener
+          test "$GITHUB_REF" = refs/heads/codex/pipeline-conventional-handoff-once-20270101
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gate_sha=e383ffed74f212e445606ed98e3557903913d76f0120dd41d0870e690125feb6
+          approval_unix=1798835153
+          approval_expires_unix=1798836353
+          approved_parent=45fd973f0caa7da91fefa1b9720a4664a8f2b46a
+          [[ "$gate_sha" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$approval_unix" =~ ^[0-9]{10}$ ]]
+          [[ "$approval_expires_unix" =~ ^[0-9]{10}$ ]]
+          test "$((approval_expires_unix-approval_unix))" -eq 1200
+          now="$(date -u +%s)"
+          test "$now" -ge "$approval_unix"
+          test "$((approval_expires_unix-now))" -ge 900
+          test "$ImageOS" = ubuntu24
+          test "$ImageVersion" = 20261129.29.1
+          root="$(mktemp -d /tmp/jbravo-conventional-public-XXXXXXXX)"
+          mkdir -m 700 "$root/home" "$root/source"
+          g() { env -i PATH=/usr/bin:/bin HOME="$root/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 /usr/bin/git "$@"; }
+          g -C "$root" init -q
+          /usr/bin/timeout --signal=TERM --kill-after=5s 45s env -i PATH=/usr/bin:/bin HOME="$root/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 /usr/bin/git -C "$root" -c credential.helper= fetch --no-tags --no-recurse-submodules --depth=2 https://github.com/RasPatrick55-dev/JBRAVO_Screener.git "$GITHUB_SHA" >/dev/null 2>&1
+          test "$(g -C "$root" rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          test "$(g -C "$root" rev-parse FETCH_HEAD^)" = "$approved_parent"
+          test "$(g -C "$root" rev-list --parents -n1 FETCH_HEAD | wc -w)" = 2
+          test "$(g -C "$root" diff-tree -r --no-commit-id --name-status "$approved_parent" FETCH_HEAD | wc -l)" = 19
+          test "$(g -C "$root" diff-tree -r --no-commit-id --diff-filter=A --name-only "$approved_parent" FETCH_HEAD | wc -l)" = 19
+          g -C "$root" diff-tree -r --no-commit-id --name-only "$approved_parent" FETCH_HEAD | LC_ALL=C sort > "$root/actual-paths"
+          printf '%s\n' .github/workflows/pipeline-conventional-handoff-once.yml ci/pipeline-conventional-handoff/child_loader.py ci/pipeline-conventional-handoff/handoff_contract.py ci/pipeline-conventional-handoff/host_shm.py ci/pipeline-conventional-handoff/managed_closure.py ci/pipeline-conventional-handoff/native_child_bound.py ci/pipeline-conventional-handoff/native_mount_policy.py ci/pipeline-conventional-handoff/oci_roles.py ci/pipeline-conventional-handoff/podman_operator_npm.py ci/pipeline-conventional-handoff/podman_route_npm.py ci/pipeline-conventional-handoff/podman_start_diag_v007.py ci/pipeline-conventional-handoff/SECCOMP-UPSTREAM-LICENSE.txt ci/pipeline-conventional-handoff/seccomp-upstream-v0.57.4.json ci/pipeline-conventional-handoff/seccomp_upstream_v015.py ci/pipeline-conventional-handoff/stage_review.py ci/pipeline-conventional-handoff/sudo_verify_v010.py ci/pipeline-conventional-handoff/SOURCE_MANIFEST.json ci/pipeline-conventional-handoff/qualify_conventional.py ci/pipeline-conventional-handoff/APPROVED_SCOPE.json | LC_ALL=C sort > "$root/expected-paths"
+          /usr/bin/cmp -s "$root/actual-paths" "$root/expected-paths"
+
+          for leaf in child_loader.py handoff_contract.py host_shm.py managed_closure.py native_child_bound.py native_mount_policy.py oci_roles.py podman_operator_npm.py podman_route_npm.py podman_start_diag_v007.py SECCOMP-UPSTREAM-LICENSE.txt seccomp-upstream-v0.57.4.json seccomp_upstream_v015.py stage_review.py sudo_verify_v010.py SOURCE_MANIFEST.json qualify_conventional.py APPROVED_SCOPE.json; do
+            g -C "$root" show "FETCH_HEAD:ci/pipeline-conventional-handoff/$leaf" > "$root/source/$leaf"
+          done
+          d="$root/source"
+          printf '%s  %s\n' 1e2d63c5944180c51c49ac3340deb1d5d60fb77cb07c6e8c3a45e9f5708eabb6 "$d/qualify_conventional.py" b49b9ff2e16c9262d13ed15edc3dd2700cb234c4b2042d09115106129750b6da "$d/SOURCE_MANIFEST.json" "$gate_sha" "$d/APPROVED_SCOPE.json" | /usr/bin/sha256sum -c - >/dev/null
+          now="$(date -u +%s)"
+          test "$now" -ge "$approval_unix"
+          test "$((approval_expires_unix-now))" -ge 825
+          env -i PATH=/usr/bin:/bin HOME="$root/home" APPROVAL_UNIX="$approval_unix" APPROVAL_EXPIRES_UNIX="$approval_expires_unix" APPROVED_PARENT="$approved_parent" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SHA="$GITHUB_SHA" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_OS="$RUNNER_OS" ImageOS="$ImageOS" ImageVersion="$ImageVersion" /usr/bin/timeout --signal=TERM --kill-after=10s 620s /usr/bin/python3.12 -I -B -S "$d/qualify_conventional.py" "$gate_sha"
