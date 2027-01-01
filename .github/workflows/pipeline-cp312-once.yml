@@ -1,0 +1,40 @@
+name: Pipeline CP312 exact one-use review candidate
+on:
+  push:
+    branches: [codex/pipeline-cp312-once-20270101-podman016]
+    paths:
+      - .github/workflows/pipeline-cp312-once.yml
+      - ci/pipeline-cp312-review/**
+permissions: {}
+concurrency:
+  group: pipeline-cp312-once-20270101-podman016
+  cancel-in-progress: false
+jobs:
+  qualify:
+    # INERT until independent accepted scope/gate and public publication approval.
+    if: ${{ github.repository == 'RasPatrick55-dev/JBRAVO_Screener' && github.event_name == 'push' && github.ref == 'refs/heads/codex/pipeline-cp312-once-20270101-podman016' && github.event.created == true && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact public source acquisition and conditional isolated test
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          # No untrusted PR, token, credentials or private/local workspace.
+          test "$GITHUB_REPOSITORY" = RasPatrick55-dev/JBRAVO_Screener
+          test "$GITHUB_REF" = refs/heads/codex/pipeline-cp312-once-20270101-podman016
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          root="$(mktemp -d)"
+          export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0
+          git -C "$root" init -q
+          git -C "$root" -c credential.helper= fetch --no-tags --no-recurse-submodules --depth=2 https://github.com/RasPatrick55-dev/JBRAVO_Screener.git "$GITHUB_SHA" >/dev/null 2>&1
+          git -C "$root" checkout --detach -q FETCH_HEAD
+          test "$(git -C "$root" rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C "$root" rev-parse HEAD^)" = eaedf6288272f62b6603131217e10923cc99739a
+          d="$root/ci/pipeline-cp312-review"
+          printf '%s  %s\n' 0c88872a0540c747cab19be3e40e98738d456c29c3b47768783c75f1ebb3cf1f "$d/qualify_ci_v16.py" | sha256sum -c - >/dev/null
+          # Outer watchdog distinct from bounded child; actual runner containment
+          # and OCI layer transport limits must first be separately accepted.
+          env -i PATH=/usr/bin:/bin:/usr/local/bin HOME=/tmp GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SHA="$GITHUB_SHA" GITHUB_ACTIONS="${GITHUB_ACTIONS-}" RUNNER_OS="${RUNNER_OS-}" ImageOS="${ImageOS-}" ImageVersion="${ImageVersion-}" timeout --signal=TERM --kill-after=10s 570s python3 -I -B -S "$d/qualify_ci_v16.py" "$d" "$root"
