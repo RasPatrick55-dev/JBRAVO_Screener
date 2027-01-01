@@ -1,0 +1,229 @@
+"""Inert source candidate, no real file materialization or runtime authority."""
+import base64, hashlib, json, re, zlib
+from dataclasses import dataclass
+from types import MappingProxyType
+
+class Hold(ValueError): pass
+def need(x, why):
+    if not x: raise Hold(why)
+def sha(b): return hashlib.sha256(b).hexdigest()
+COMPONENT=re.compile(r"[A-Za-z0-9_@.+~-][A-Za-z0-9_@.+~ -]{0,199}\Z")
+PACKAGE=re.compile(r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*\Z")
+VERSION=re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?\Z")
+def parts(s):
+    need(type(s) is str and 0<len(s)<=512 and s.isascii(),"PATH")
+    p=s.split("/")
+    need(len(p)<=32 and all(COMPONENT.fullmatch(x) and x not in (".","..") and not x.endswith((".", " ")) for x in p),"PATH")
+    return tuple(p)
+def location(s):
+    p=parts(s);i=0;names=[]
+    while i<len(p):
+        need(p[i]=="node_modules" and i+1<len(p),"LAYOUT_PATH")
+        i+=1;n=p[i];i+=1
+        if n.startswith("@"):
+            need(i<len(p),"LAYOUT_PATH");n+="/"+p[i];i+=1
+        need(PACKAGE.fullmatch(n),"LAYOUT_PACKAGE");names.append(n)
+    need(names,"LAYOUT_PATH");return p,tuple(names)
+def octal(b):
+    m=re.fullmatch(rb" *([0-7]+)[\x00 ]+",b)
+    need(m is not None,"OCTAL")
+    return int(m[1],8)
+def field(b):
+    s,sep,rest=b.partition(b"\0")
+    need(not sep or not any(rest),"TEXT_PADDING")
+    need(all(32<=x<=126 for x in s),"TEXT_FIELD")
+    return s.decode("ascii")
+@dataclass(frozen=True)
+class Limits:
+    compressed:int=16*1024*1024
+    expanded:int=64*1024*1024
+    members:int=4096
+    file:int=32*1024*1024
+    ratio:int=200
+    json:int=65536
+def gzip_one(raw,lim):
+    need(type(raw) is bytes and 18<=len(raw)<=lim.compressed,"GZIP_CAP")
+    need(raw[:4]==b"\x1f\x8b\x08\x00","GZIP_HEADER")
+    d=zlib.decompressobj(31)
+    try: out=d.decompress(raw,lim.expanded+1)
+    except zlib.error: raise Hold("GZIP_FORMAT") from None
+    need(len(out)<=lim.expanded and len(out)<=lim.ratio*len(raw),"GZIP_EXPANDED")
+    need(d.eof and not d.unconsumed_tail and not d.unused_data,"GZIP_TERMINAL")
+    return out
+def tar_one(data,lim):
+    need(type(data) is bytes and len(data)<=lim.expanded and len(data)%512==0 and len(data)>=1024,"TAR_BLOCK")
+    offset=0;files={};dirs=set();implicit=set();spell={};count=0;chars=0
+    def register(p):
+        nonlocal chars
+        for j in range(1,len(p)+1):
+            q="/".join(p[:j]); k=q.lower()
+            need(k not in spell or spell[k]==q,"CASE_COLLISION")
+            if k not in spell:spell[k]=q;chars+=len(q);need(len(spell)<=32768 and chars<=4*1024*1024,"PATH_TABLE_CAP")
+    while offset+512<=len(data):
+        h=data[offset:offset+512];offset+=512
+        if not any(h):
+            need(offset+512<=len(data) and not any(memoryview(data)[offset:]),"TAR_EOF")
+            need(files,"TAR_EMPTY");return MappingProxyType(files)
+        count+=1;need(count<=lim.members,"MEMBER_CAP")
+        need(h[257:265]==b"ustar\x0000" and not any(h[500:]),"USTAR_ONLY")
+        need(octal(h[148:156])==sum(h[:148])+8*32+sum(h[156:]),"CHECKSUM")
+        mode=octal(h[100:108]);octal(h[108:116]);octal(h[116:124])
+        size=octal(h[124:136]);octal(h[136:148])
+        need(mode<=0o777 and not any(h[157:257]),"METADATA")
+        field(h[265:297]);field(h[297:329])
+        for x in (h[329:337],h[337:345]):need(not any(x) or octal(x)==0,"DEVICE")
+        prefix=field(h[345:500]);name=field(h[:100]);name=(prefix+"/" if prefix else "")+name
+        kind=h[156:157];need(kind in (b"0",b"\0",b"5"),"ENTRY_TYPE")
+        if kind==b"5" and name.endswith("/"):name=name[:-1]
+        p=parts(name);need(p[0]=="package","PACKAGE_PREFIX");need("node_modules" not in (c.lower() for c in p[1:]),"EMBEDDED_NODE_MODULES");register(p)
+        key="/".join(p[1:]);parents=tuple("/".join(p[1:j]) for j in range(2,len(p)))
+        need(all(q not in files for q in parents),"PATH_OVERLAP");implicit.update(parents)
+        if kind==b"5":
+            need(size==0 and key not in files and key not in dirs,"DUPLICATE");dirs.add(key)
+        else:
+            need(key and key not in files and key not in dirs and key not in implicit,"PATH_OVERLAP")
+            need(size<=lim.file,"FILE_CAP")
+            padded=(size+511)//512*512
+            need(offset+padded<=len(data) and not any(data[offset+size:offset+padded]),"ENTRY_FRAMING")
+            files[key]=(memoryview(data)[offset:offset+size],bool(mode&0o111));offset+=padded
+    raise Hold("TAR_EOF")
+def strict_json(raw,cap):
+    need(type(raw) is bytes and len(raw)<=cap,"JSON_CAP")
+    def pairs(items):
+        d={}
+        for k,v in items:need(k not in d,"JSON_DUPLICATE");d[k]=v
+        return d
+    def nonfinite(_):raise Hold("JSON_NUMBER")
+    def number(s):
+        need(len(s)<=100,"JSON_NUMBER");v=float(s)
+        need(v==v and abs(v)!=float("inf"),"JSON_NUMBER");return v
+    try:obj=json.loads(raw.decode("utf-8",errors="strict"),object_pairs_hook=pairs,parse_constant=nonfinite,parse_float=number)
+    except (UnicodeError,ValueError,RecursionError) as e:
+        if isinstance(e,Hold):raise
+        raise Hold("JSON_INVALID") from None
+    need(type(obj) is dict,"JSON_OBJECT");return obj
+def normal_bin(p,n):
+    x=p.get("bin",{})
+    if type(x) is str:x={n.split("/")[-1]:x}
+    need(type(x) is dict and len(x)<=32,"BIN_TYPE");ret={}
+    for k,v in x.items():
+        need(type(k) is str and len(parts(k))==1 and type(v) is str,"BIN")
+        if v.startswith("./"):v=v[2:]
+        parts(v);ret[k]=v
+    return ret
+def package_review(raw,record,lim=Limits()):
+    need(type(record) is dict and set(record)=={"location","name","version","resolved","integrity","compressed_bytes","relations","bin","native"},"RECORD")
+    n=record["name"];v=record["version"]
+    need(type(n) is str and PACKAGE.fullmatch(n) and type(v) is str and VERSION.fullmatch(v),"IDENTITY")
+    _,names=location(record["location"]);need(names[-1]==n,"LAYOUT_IDENTITY")
+    url="https://registry.npmjs.org/"+n+"/-/"+n.split("/")[-1]+"-"+v+".tgz"
+    need(record["resolved"]==url,"RESOLVED")
+    need(type(raw) is bytes and 18<=len(raw)<=lim.compressed,"GZIP_CAP")
+    sri="sha512-"+base64.b64encode(hashlib.sha512(raw).digest()).decode("ascii")
+    need(type(record["compressed_bytes"]) is int and record["compressed_bytes"]==len(raw) and record["integrity"]==sri,"ARCHIVE_IDENTITY")
+    files=tar_one(gzip_one(raw,lim),lim)
+    need("package.json" in files and not files["package.json"][1],"PACKAGE_JSON")
+    need(len(files["package.json"][0])<=lim.json,"JSON_CAP");obj=strict_json(bytes(files["package.json"][0]),lim.json)
+    need(obj.get("name")==n and obj.get("version")==v,"PACKAGE_JSON_IDENTITY")
+    need(not any(k in obj for k in ("workspaces","bundleDependencies","bundledDependencies")) and not any(k in files for k in ("npm-shrinkwrap.json","package-lock.json")),"BUNDLE_OR_WORKSPACE")
+    keys=("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta")
+    need(type(record["relations"]) is dict and set(record["relations"])==set(keys),"RELATIONS")
+    def relation_type(k,x):
+        if x is None:return
+        need(type(x) is dict and len(x)<=512,"RELATION_TYPE")
+        for n,v in x.items():
+            need(type(n) is str and PACKAGE.fullmatch(n),"RELATION_TYPE")
+            if k=="peerDependenciesMeta":need(type(v) is dict and set(v)=={"optional"} and type(v["optional"]) is bool,"RELATION_TYPE")
+            else:need(type(v) is str and 0<len(v)<=256,"RELATION_TYPE")
+    for k in keys:
+        need(k not in obj or obj[k] is not None,"RELATION_TYPE")
+        relation_type(k,obj.get(k));relation_type(k,record["relations"][k])
+    need(all(obj.get(k)==record["relations"][k] for k in keys),"RELATION_DRIFT")
+    bins=normal_bin(obj,n)
+    need(type(record["bin"]) is dict and all(type(k) is str and type(v) is str for k,v in record["bin"].items()),"BIN_TYPE")
+    need(bins==record["bin"] and all(t in files for t in bins.values()),"BIN_TARGET")
+    native=record["native"]
+    need(type(native) is dict and all(type(h) is str and re.fullmatch("[0-9a-f]{64}",h) for h in native.values()),"NATIVE_EXPECTATION")
+    found={k:sha(b) for k,(b,x) in files.items() if b[:4]==b"\x7fELF" or k.endswith((".node",".so",".dll",".exe"))}
+    need(found==native,"NATIVE_IDENTITY")
+    for k in found:
+        b=files[k][0]
+        need(len(b)>=64 and b[:7]==b"\x7fELF\x02\x01\x01" and b[18:20]==b"\x3e\x00","NATIVE_ELF_X64")
+    return files,{"location":record["location"],"name":n,"version":v,"archive_sha256":sha(raw),"files":tuple((k,len(b),sha(b),x) for k,(b,x) in sorted(files.items())),"bins":bins,"native":dict(native),"scripts_executed":False,"abi_qualified":False,"materialized":False}
+@dataclass(frozen=True)
+class BatchLimits:
+    locations:int=225
+    unique_compressed:int=256*1024*1024
+    physical:int=512*1024*1024
+    files:int=80000
+    path_nodes:int=160000
+    path_chars:int=32*1024*1024
+    receipt_chars:int=48*1024*1024
+def archive_key(record):
+    need(type(record) is dict and type(record.get("name")) is str and type(record.get("version")) is str and type(record.get("integrity")) is str and type(record.get("resolved")) is str and type(record.get("compressed_bytes")) is int,"RECORD")
+    return (record["name"],record["version"],record["integrity"],record["resolved"],record["compressed_bytes"])
+def validate_receipt_shape(receipt,lim):
+    keys={"location","name","version","archive_sha256","files","bins","native","scripts_executed","abi_qualified","materialized"}
+    need(type(receipt) is dict and set(receipt)==keys,"RECEIPT_SCHEMA")
+    need(all(type(receipt[k]) is str for k in ("location","name","version","archive_sha256")) and re.fullmatch("[0-9a-f]{64}",receipt["archive_sha256"]),"RECEIPT_TYPE")
+    need(type(receipt["files"]) is tuple and len(receipt["files"])<=lim.members and type(receipt["bins"]) is dict and type(receipt["native"]) is dict and len(receipt["bins"])<=32 and len(receipt["native"])<=lim.members,"RECEIPT_TYPE")
+    for entry in receipt["files"]:
+        need(type(entry) is tuple and len(entry)==4,"RECEIPT_FILE")
+        f,size,digest,x=entry
+        need(type(f) is str and type(size) is int and 0<=size<=lim.file and type(digest) is str and re.fullmatch("[0-9a-f]{64}",digest) and type(x) is bool,"RECEIPT_FILE")
+        parts(f)
+    need(all(type(k) is str and type(v) is str and 0<len(k)<=512 and 0<len(v)<=512 for field in ("bins","native") for k,v in receipt[field].items()),"RECEIPT_TYPE")
+    need(all(receipt[k] is False for k in ("scripts_executed","abi_qualified","materialized")),"RECEIPT_AUTHORITY")
+def replay_one(record,raw,receipt,lim=Limits()):
+    """One independently pinned archive replay. Returned readonly file views
+    retain the ONE expanded buffer; caller must finish/release before next read."""
+    validate_receipt_shape(receipt,lim)
+    files,expected=package_review(raw,record,lim)
+    need(receipt==expected,"RECEIPT_BIND")
+    return files
+def layout_review(records,archive_reader,receipts,lim=Limits(),batch=BatchLimits(),admission=None):
+    """Sequential immutable archive replay. archive_reader is an external exact
+    verified private receipt/FD source, never a network callback or payload list.
+    Do not retain returned raw or expanded bytes beyond one location.
+    """
+    need(type(records) in (list,tuple) and type(receipts) in (list,tuple) and callable(archive_reader) and 0<len(records)==len(receipts)<=batch.locations,"LAYOUT_COUNT")
+    locations={};seen={};spelling={};total=0;compressed_total=0;ancestors=[]
+    identities={};path_chars=0;receipt_chars=0
+    # Bound metadata before reading any archive; serialized loader bytes and
+    # process cgroup/RLIMIT are still separate mandatory actual controls.
+    for record,receipt in zip(records,receipts):
+        key=archive_key(record);tag=key[:2];p=record.get("location")
+        a,_=location(p);need(p.lower() not in locations,"LAYOUT_DUPLICATE");locations[p.lower()]=p
+        need(0<key[4]<=lim.compressed,"ARCHIVE_CAP")
+        if tag in identities:need(identities[tag]==key,"ARCHIVE_IDENTITY_DRIFT")
+        else:
+            identities[tag]=key;compressed_total+=key[4];need(compressed_total<=batch.unique_compressed,"LAYOUT_COMPRESSED_CAP")
+        validate_receipt_shape(receipt,lim)
+        need((receipt["location"],receipt["name"],receipt["version"])==(p,key[0],key[1]),"RECEIPT_BIND")
+        receipt_chars+=sum(len(f)+len(h)+32 for f,_,h,_ in receipt["files"])+sum(len(k)+len(v)+16 for field in ("bins","native") for k,v in receipt[field].items())+1024
+        need(receipt_chars<=batch.receipt_chars,"LAYOUT_RECEIPT_CAP")
+        ancestors.extend("/".join(a[:j]) for j in range(1,len(a)) if a[j]=="node_modules")
+        for f,size,digest,x in receipt["files"]:
+            q=p+"/"+f;components=q.split("/")
+            need("node_modules" not in (c.lower() for c in parts(f)),"EMBEDDED_NODE_MODULES")
+            for j in range(1,len(components)+1):
+                t="/".join(components[:j]);k=t.lower()
+                if k not in spelling:
+                    spelling[k]=t;path_chars+=len(t)
+                    need(len(spelling)<=batch.path_nodes and path_chars<=batch.path_chars,"LAYOUT_PATH_CAP")
+                else:need(spelling[k]==t,"LAYOUT_CASE_COLLISION")
+            k=q.lower();need(k not in seen,"LAYOUT_COLLISION");seen[k]=q
+            total+=size;need(total<=batch.physical and len(seen)<=batch.files,"LAYOUT_CAP")
+    need(all(locations.get(p.lower())==p for p in ancestors),"LAYOUT_MISSING_PARENT")
+    for k in seen:
+        a=k.split("/");need(not any("/".join(a[:j]) in seen for j in range(1,len(a))),"LAYOUT_OVERLAP")
+    # No full archive list or expanded plan retained. Recompute exact full proof
+    # for every physical location, including replay of deduplicated archives.
+    for record,receipt in zip(records,receipts):
+        raw=archive_reader(archive_key(record))
+        need(type(raw) is bytes,"ARCHIVE_TYPE")
+        files=replay_one(record,raw,receipt,lim)
+        if admission is not None:admission.observe_preflight(record,receipt,files)
+        del files,raw
+    return {"packages":len(records),"unique_identities":len(identities),"unique_compressed_bytes":compressed_total,"files":len(seen),"bytes":total,"peer_placement_qualified":False,"materialized":False}
+if __name__=="__main__":raise SystemExit("HOLD_SOURCE_ONLY_NO_AUTHORITY")
