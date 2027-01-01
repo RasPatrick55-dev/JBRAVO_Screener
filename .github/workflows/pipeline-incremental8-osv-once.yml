@@ -1,0 +1,49 @@
+name: Public incremental dependency advisory survey R001
+on:
+  push:
+    branches: [codex/pipeline-incremental8-osv-once-20270101]
+    paths:
+      - .github/workflows/pipeline-incremental8-osv-once.yml
+      - ci/pipeline-incremental8-osv/**
+permissions: {}
+concurrency:
+  group: pipeline-incremental8-osv-once-20270101
+  cancel-in-progress: false
+jobs:
+  public-metadata:
+    # INACTIVE TEMPLATE. Exact owner-approved finalization only.
+    if: ${{ true && github.repository == 'RasPatrick55-dev/JBRAVO_Screener' && github.event_name == 'push' && github.ref == 'refs/heads/codex/pipeline-incremental8-osv-once-20270101' && github.event.created == true && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Fixed incremental8 public advisory query only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REPOSITORY" = RasPatrick55-dev/JBRAVO_Screener
+          test "$GITHUB_REF" = refs/heads/codex/pipeline-incremental8-osv-once-20270101
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$ImageOS" = ubuntu24
+          test "$ImageVersion" = 20261129.29.1
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gate_sha=fbbeea1ee7de9c9db33be3c81c989d08ee4cdf44442a40b123e1dcd125f6370b
+          approval_expires_unix=1798826381
+          approved_parent=45fd973f0caa7da91fefa1b9720a4664a8f2b46a
+          [[ "$gate_sha" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$approval_expires_unix" =~ ^[0-9]{10}$ ]]
+          test "$((approval_expires_unix-$(date -u +%s)))" -ge 120
+          root="$(mktemp -d /tmp/jbravo-public-osv-XXXXXXXX)"
+          mkdir -m 700 "$root/home" "$root/source"
+          g() { env -i PATH=/usr/bin:/bin HOME="$root/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 /usr/bin/git "$@"; }
+          g -C "$root" init -q
+          /usr/bin/timeout --signal=TERM --kill-after=5s 45s env -i PATH=/usr/bin:/bin HOME="$root/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 /usr/bin/git -C "$root" -c credential.helper= fetch --no-tags --no-recurse-submodules --depth=2 https://github.com/RasPatrick55-dev/JBRAVO_Screener.git "$GITHUB_SHA" >/dev/null 2>&1
+          test "$(g -C "$root" rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          test "$(g -C "$root" rev-parse FETCH_HEAD^)" = "$approved_parent"
+          test "$(g -C "$root" rev-list --parents -n1 FETCH_HEAD | wc -w)" = 2
+          for leaf in run_osv.py strict_receipt.py QUERY.json APPROVED_SCOPE.json; do
+            g -C "$root" show "FETCH_HEAD:ci/pipeline-incremental8-osv/$leaf" > "$root/source/$leaf"
+          done
+          printf '%s  %s\n' 7b1a33b4003676bc7ba132be65dd2a224d73f615706c7f4c8a050f75e4acc4ae "$root/source/run_osv.py" ae8145557347a46f9305cb896dd2c13c91fea0d9a775cb0e8c4df29efb58ae24 "$root/source/strict_receipt.py" 3b94d9853d55968a6c521ca2cefa83efe4beeaa01a996e9c458250ea194493fe "$root/source/QUERY.json" "$gate_sha" "$root/source/APPROVED_SCOPE.json" | /usr/bin/sha256sum -c - >/dev/null
+          test "$((approval_expires_unix-$(date -u +%s)))" -ge 65
+          env -i PATH=/usr/bin:/bin LANG=C.UTF-8 GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SHA="$GITHUB_SHA" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_OS="$RUNNER_OS" ImageOS="$ImageOS" ImageVersion="$ImageVersion" /usr/bin/timeout --signal=TERM --kill-after=2s 65s /usr/bin/python3 -I -B -S "$root/source/run_osv.py" "$gate_sha"
