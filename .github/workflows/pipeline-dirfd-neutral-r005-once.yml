@@ -1,0 +1,61 @@
+name: Pipeline fictional dirfd writer neutral R005
+on:
+  push:
+    branches: [codex/pipeline-dirfd-neutral-r005-once-20270101]
+    paths:
+      - .github/workflows/pipeline-dirfd-neutral-r005-once.yml
+      - ci/pipeline-dirfd-neutral-r005/**
+permissions: {}
+concurrency:
+  group: pipeline-dirfd-neutral-r005-once-20270101
+  cancel-in-progress: false
+jobs:
+  fictional:
+    # Inert template, not in .github/workflows. Only separate owner-approved
+    # exact gate/parent/host review and one fresh push may activate.
+    if: ${{ github.repository == 'RasPatrick55-dev/JBRAVO_Screener' && github.event_name == 'push' && github.ref == 'refs/heads/codex/pipeline-dirfd-neutral-r005-once-20270101' && github.event.created == true && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - name: Fixed public synthetic function only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REPOSITORY" = RasPatrick55-dev/JBRAVO_Screener
+          test "$GITHUB_REF" = refs/heads/codex/pipeline-dirfd-neutral-r005-once-20270101
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          # Fixed substitutions allowed ONLY in a separately reviewed activated
+          # successor. Placeholders fail before source transport.
+          gate_sha=36017f4fc9bde01a0c7702eb2a2d1716a5a615d4744d99c40580478cec23e0d2
+          approval_unix=1798827699
+          approval_expires_unix=1798828599
+          approved_parent=45fd973f0caa7da91fefa1b9720a4664a8f2b46a
+          [[ "$gate_sha" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$approved_parent" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$approval_expires_unix" =~ ^[0-9]{10}$ ]]
+          [[ "$approval_unix" =~ ^[0-9]{10}$ ]]
+          test "$((approval_expires_unix-approval_unix))" -eq 900
+          now="$(date -u +%s)"
+          test "$now" -ge "$approval_unix"
+          test "$((approval_expires_unix-now))" -ge 525
+          test "$ImageOS" = ubuntu24
+          test "$ImageVersion" = 20261129.29.1
+          root="$(mktemp -d /tmp/jbravo-dirfd-neutral-XXXXXXXX)"
+          mkdir -m 700 "$root/home" "$root/source"
+          g() { env -i PATH=/usr/bin:/bin HOME="$root/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 /usr/bin/git "$@"; }
+          g -C "$root" init -q
+          /usr/bin/timeout --signal=TERM --kill-after=5s 45s env -i PATH=/usr/bin:/bin HOME="$root/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 /usr/bin/git -C "$root" -c credential.helper= fetch --no-tags --no-recurse-submodules --depth=2 https://github.com/RasPatrick55-dev/JBRAVO_Screener.git "$GITHUB_SHA" >/dev/null 2>&1
+          test "$(g -C "$root" rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          test "$(g -C "$root" rev-parse FETCH_HEAD^)" = "$approved_parent"
+          test "$(g -C "$root" rev-list --parents -n1 FETCH_HEAD | wc -w)" = 2
+          for leaf in dirfd_writer.py neutral_entry.py neutral_fixture.py podman_operator_npm.py podman_route_npm.py podman_start_diag_v007.py SECCOMP-UPSTREAM-LICENSE.txt seccomp-upstream-v0.57.4.json seccomp_upstream_v015.py sudo_verify_v010.py SOURCE_MANIFEST.json qualify_neutral.py APPROVED_SCOPE.json; do
+            g -C "$root" show "FETCH_HEAD:ci/pipeline-dirfd-neutral-r005/$leaf" > "$root/source/$leaf"
+          done
+          d="$root/source"
+          printf '%s  %s\n' ddeef96030196b4f919cd340214f617cf625449bbc7bf1392ba590c4eff1a0d2 "$d/qualify_neutral.py" "$gate_sha" "$d/APPROVED_SCOPE.json" | /usr/bin/sha256sum -c - >/dev/null
+          now="$(date -u +%s)"
+          test "$now" -ge "$approval_unix"
+          test "$((approval_expires_unix-now))" -ge 460
+          env -i PATH=/usr/bin:/bin:/usr/local/bin HOME="$root/home" APPROVAL_UNIX="$approval_unix" APPROVAL_EXPIRES_UNIX="$approval_expires_unix" APPROVED_PARENT="$approved_parent" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SHA="$GITHUB_SHA" GITHUB_ACTIONS="${GITHUB_ACTIONS-}" RUNNER_OS="${RUNNER_OS-}" ImageOS="${ImageOS-}" ImageVersion="${ImageVersion-}" /usr/bin/timeout --signal=TERM --kill-after=10s 450s /usr/bin/python3 -I -B -S "$d/qualify_neutral.py" "$gate_sha"
