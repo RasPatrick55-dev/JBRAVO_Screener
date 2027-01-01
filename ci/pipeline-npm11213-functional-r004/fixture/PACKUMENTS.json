@@ -1,0 +1,142 @@
+{
+  "registry": "http://127.0.0.1:18743/",
+  "packuments": {
+    "paqiyd-neutral-main": {
+      "_id": "paqiyd-neutral-main",
+      "name": "paqiyd-neutral-main",
+      "dist-tags": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "name": "paqiyd-neutral-main",
+          "version": "1.0.0",
+          "dist": {
+            "tarball": "http://127.0.0.1:18743/paqiyd-neutral-main/-/paqiyd-neutral-main-1.0.0.tgz",
+            "integrity": "sha512-1ha3d8KyfKXzkuddZShgnWS2bX9e1eTahgR5HynGH2HmVg8tC1JKrGEBS6mgu4sqmP4BH3FGwzzknkmpwhDHlQ==",
+            "shasum": "8bac90924823147be11e2f0d0b4c9b70dac8a876"
+          },
+          "dependencies": {
+            "paqiyd-neutral-required": "1.0.0"
+          },
+          "optionalDependencies": {
+            "paqiyd-neutral-optional": "1.0.0"
+          },
+          "scripts": {
+            "postinstall": "node -e \"require('node:fs').writeFileSync('FORBIDDEN-LIFECYCLE','unexpected',{flag:'wx'});process.exit(97)\""
+          }
+        }
+      },
+      "time": {
+        "created": "2025-01-01T00:00:00.000Z",
+        "modified": "2025-01-01T00:00:00.000Z",
+        "1.0.0": "2025-01-01T00:00:00.000Z"
+      }
+    },
+    "paqiyd-neutral-required": {
+      "_id": "paqiyd-neutral-required",
+      "name": "paqiyd-neutral-required",
+      "dist-tags": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "name": "paqiyd-neutral-required",
+          "version": "1.0.0",
+          "dist": {
+            "tarball": "http://127.0.0.1:18743/paqiyd-neutral-required/-/paqiyd-neutral-required-1.0.0.tgz",
+            "integrity": "sha512-C2LpLRmTO49NjStucT1rIpLPVxATLooKU4ySUddMKMNqWUu5nfoFol+9+qg6WOpUsHN/7O6Gqlji8T4nzZhWMQ==",
+            "shasum": "635e2d613a84ebaa54e4953d7cebb6303612efc7"
+          }
+        }
+      },
+      "time": {
+        "created": "2025-01-01T00:00:00.000Z",
+        "modified": "2025-01-01T00:00:00.000Z",
+        "1.0.0": "2025-01-01T00:00:00.000Z"
+      }
+    },
+    "paqiyd-neutral-optional": {
+      "_id": "paqiyd-neutral-optional",
+      "name": "paqiyd-neutral-optional",
+      "dist-tags": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "name": "paqiyd-neutral-optional",
+          "version": "1.0.0",
+          "dist": {
+            "tarball": "http://127.0.0.1:18743/paqiyd-neutral-optional/-/paqiyd-neutral-optional-1.0.0.tgz",
+            "integrity": "sha512-ZuVigl3XIx59LiS2j0jUQ9ffg2kWQMd9lzGoCxlZrD7cTkTMT2hdKppbNOizmM5zKTuDTishwyqQHvYyPWSJRg==",
+            "shasum": "d4130f0de2817a4c0474ec4f947e6fd37cd771ea"
+          },
+          "os": [
+            "linux"
+          ],
+          "cpu": [
+            "x64"
+          ]
+        }
+      },
+      "time": {
+        "created": "2025-01-01T00:00:00.000Z",
+        "modified": "2025-01-01T00:00:00.000Z",
+        "1.0.0": "2025-01-01T00:00:00.000Z"
+      }
+    },
+    "paqiyd-neutral-bundle": {
+      "_id": "paqiyd-neutral-bundle",
+      "name": "paqiyd-neutral-bundle",
+      "dist-tags": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "name": "paqiyd-neutral-bundle",
+          "version": "1.0.0",
+          "dist": {
+            "tarball": "http://127.0.0.1:18743/paqiyd-neutral-bundle/-/paqiyd-neutral-bundle-1.0.0.tgz",
+            "integrity": "sha512-kyz5/1Zg14B7YiyR0ZqhbDOLS6+A/9d3ddbmBnftAbEz7BhE4HU2zbGa5k7WPvrWy+11zrgcluHP4B2x73T4YQ==",
+            "shasum": "6d7e4217552e50959a09f8c2ac326ea6443ae36c"
+          },
+          "dependencies": {
+            "paqiyd-neutral-required": "1.0.0"
+          },
+          "bundleDependencies": [
+            "paqiyd-neutral-required"
+          ]
+        }
+      },
+      "time": {
+        "created": "2025-01-01T00:00:00.000Z",
+        "modified": "2025-01-01T00:00:00.000Z",
+        "1.0.0": "2025-01-01T00:00:00.000Z"
+      }
+    }
+  },
+  "expectedSeedRequests": [
+    "paqiyd-neutral-main",
+    "paqiyd-neutral-required",
+    "paqiyd-neutral-optional",
+    "paqiyd-neutral-main",
+    "paqiyd-neutral-required",
+    "paqiyd-neutral-bundle",
+    "paqiyd-neutral-required"
+  ],
+  "scenarios": {
+    "success": [
+      "paqiyd-neutral-main",
+      "paqiyd-neutral-required",
+      "paqiyd-neutral-optional"
+    ],
+    "missing_optional": [
+      "paqiyd-neutral-main",
+      "paqiyd-neutral-required"
+    ],
+    "bundled": [
+      "paqiyd-neutral-bundle",
+      "paqiyd-neutral-required"
+    ]
+  }
+}
