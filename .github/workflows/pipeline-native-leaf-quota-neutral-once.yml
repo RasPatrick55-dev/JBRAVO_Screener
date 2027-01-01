@@ -1,0 +1,62 @@
+name: Pipeline native quota leaf fictional only
+on:
+  push:
+    branches: [codex/pipeline-native-leaf-quota-neutral-r002-once-20270101]
+    paths:
+      - .github/workflows/pipeline-native-leaf-quota-neutral-once.yml
+      - ci/pipeline-native-leaf-quota-neutral/**
+permissions: {}
+concurrency:
+  group: pipeline-native-leaf-quota-neutral-r002-once-20270101
+  cancel-in-progress: false
+jobs:
+  fictional:
+    if: ${{ true && github.repository == 'RasPatrick55-dev/JBRAVO_Screener' && github.event_name == 'push' && github.ref == 'refs/heads/codex/pipeline-native-leaf-quota-neutral-r002-once-20270101' && github.event.created == true && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - name: Fixed native quota leaf fictional only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REPOSITORY" = RasPatrick55-dev/JBRAVO_Screener
+          test "$GITHUB_REF" = refs/heads/codex/pipeline-native-leaf-quota-neutral-r002-once-20270101
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gate_sha=3ac0301d56816e878e0013e8b40f3469820fe35bf5d05f477225ecd8b4bf0c29
+          approval_unix=1798837419
+          approval_expires_unix=1798838619
+          approved_parent=45fd973f0caa7da91fefa1b9720a4664a8f2b46a
+          [[ "$gate_sha" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$approval_unix" =~ ^[0-9]{10}$ ]]
+          [[ "$approval_expires_unix" =~ ^[0-9]{10}$ ]]
+          test "$((approval_expires_unix-approval_unix))" -eq 1200
+          now="$(date -u +%s)"
+          test "$now" -ge "$approval_unix"
+          test "$((approval_expires_unix-now))" -ge 900
+          test "$ImageOS" = ubuntu24
+          test "$ImageVersion" = 20261129.29.1
+          root="$(mktemp -d /tmp/jbravo-native-quota-public-XXXXXXXX)"
+          mkdir -m 700 "$root/home" "$root/source"
+          g() { env -i PATH=/usr/bin:/bin HOME="$root/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 /usr/bin/git "$@"; }
+          g -C "$root" init -q
+          /usr/bin/timeout --signal=TERM --kill-after=5s 45s env -i PATH=/usr/bin:/bin HOME="$root/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 /usr/bin/git -C "$root" -c credential.helper= fetch --no-tags --no-recurse-submodules --depth=2 https://github.com/RasPatrick55-dev/JBRAVO_Screener.git "$GITHUB_SHA" >/dev/null 2>&1
+          test "$(g -C "$root" rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          test "$(g -C "$root" rev-parse FETCH_HEAD^)" = "$approved_parent"
+          test "$(g -C "$root" rev-list --parents -n1 FETCH_HEAD | wc -w)" = 2
+          test "$(g -C "$root" diff-tree -r --no-commit-id --name-status "$approved_parent" FETCH_HEAD | wc -l)" = 18
+          test "$(g -C "$root" diff-tree -r --no-commit-id --diff-filter=A --name-only "$approved_parent" FETCH_HEAD | wc -l)" = 18
+          g -C "$root" diff-tree -r --no-commit-id --name-only "$approved_parent" FETCH_HEAD | LC_ALL=C sort > "$root/actual-paths"
+          printf '%s\n' .github/workflows/pipeline-native-leaf-quota-neutral-once.yml ci/pipeline-native-leaf-quota-neutral/handoff_contract.py ci/pipeline-native-leaf-quota-neutral/managed_closure.py ci/pipeline-native-leaf-quota-neutral/podman_operator_npm.py ci/pipeline-native-leaf-quota-neutral/podman_route_npm.py ci/pipeline-native-leaf-quota-neutral/podman_start_diag_v007.py ci/pipeline-native-leaf-quota-neutral/quota_child.py ci/pipeline-native-leaf-quota-neutral/quota_host.py ci/pipeline-native-leaf-quota-neutral/quota_oci.py ci/pipeline-native-leaf-quota-neutral/quota_receipts.py ci/pipeline-native-leaf-quota-neutral/SECCOMP-UPSTREAM-LICENSE.txt ci/pipeline-native-leaf-quota-neutral/seccomp-upstream-v0.57.4.json ci/pipeline-native-leaf-quota-neutral/seccomp_upstream_v015.py ci/pipeline-native-leaf-quota-neutral/stage_quota_review.py ci/pipeline-native-leaf-quota-neutral/sudo_verify_v010.py ci/pipeline-native-leaf-quota-neutral/SOURCE_MANIFEST.json ci/pipeline-native-leaf-quota-neutral/qualify_native_quota.py ci/pipeline-native-leaf-quota-neutral/APPROVED_SCOPE.json | LC_ALL=C sort > "$root/expected-paths"
+          /usr/bin/cmp -s "$root/actual-paths" "$root/expected-paths"
+
+          for leaf in handoff_contract.py managed_closure.py podman_operator_npm.py podman_route_npm.py podman_start_diag_v007.py quota_child.py quota_host.py quota_oci.py quota_receipts.py SECCOMP-UPSTREAM-LICENSE.txt seccomp-upstream-v0.57.4.json seccomp_upstream_v015.py stage_quota_review.py sudo_verify_v010.py SOURCE_MANIFEST.json qualify_native_quota.py APPROVED_SCOPE.json; do
+            g -C "$root" show "FETCH_HEAD:ci/pipeline-native-leaf-quota-neutral/$leaf" > "$root/source/$leaf"
+          done
+          d="$root/source"
+          printf '%s  %s\n' 798e748e0567ae7e65bd5496eeafbe10782d478c344b617f4a3ccbfcec7abb12 "$d/qualify_native_quota.py" 9d4a848d906e5de087f39f07170718845d5d5b08c9be57fc4863511adfb338a9 "$d/SOURCE_MANIFEST.json" "$gate_sha" "$d/APPROVED_SCOPE.json" | /usr/bin/sha256sum -c - >/dev/null
+          now="$(date -u +%s)"
+          test "$now" -ge "$approval_unix"
+          test "$((approval_expires_unix-now))" -ge 825
+          env -i PATH=/usr/bin:/bin HOME="$root/home" APPROVAL_UNIX="$approval_unix" APPROVAL_EXPIRES_UNIX="$approval_expires_unix" APPROVED_PARENT="$approved_parent" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SHA="$GITHUB_SHA" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_OS="$RUNNER_OS" ImageOS="$ImageOS" ImageVersion="$ImageVersion" /usr/bin/timeout --signal=TERM --kill-after=10s 670s /usr/bin/python3.12 -I -B -S "$d/qualify_native_quota.py" "$gate_sha"
