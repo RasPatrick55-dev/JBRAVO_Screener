@@ -1,0 +1,305 @@
+{
+  "scope": "INERT REVIEW; listed source role allowlist not complete transitive execution proof",
+  "archive_commit": "a6e8dad73a7d334434920e654fa3e88a610f3fb8",
+  "current_main": "eaedf6288272f62b6603131217e10923cc99739a",
+  "current_comparison": "root documentary Python paths identical",
+  "count": 37,
+  "rows": [
+    {
+      "path": "pyproject.toml",
+      "git_blob": "2fcf705a7083fa16c06c6474a0065dab536f0998",
+      "bytes": 876,
+      "sha256": "6e83d5c6946eb46a5079367b032813cb0ba4e419481adce4d389ad35803707c8",
+      "final_sha256": "6e83d5c6946eb46a5079367b032813cb0ba4e419481adce4d389ad35803707c8",
+      "final_bytes": 876
+    },
+    {
+      "path": "tests/conftest.py",
+      "git_blob": "2c56f21d78287964bac3edaefc7ea171161dbfea",
+      "bytes": 1080,
+      "sha256": "3fd228af2687240d8ce3973db9129340c58256f7ffce131e3341c2d5303adbb5",
+      "final_sha256": "3fd228af2687240d8ce3973db9129340c58256f7ffce131e3341c2d5303adbb5",
+      "final_bytes": 1080
+    },
+    {
+      "path": "tests/test_shared_pricing_contract.py",
+      "git_blob": "bd05852ca760b1e00764a4b6e88b7e68aa13c195",
+      "bytes": 5866,
+      "sha256": "e72c09b3c0265b82f79f55b8270572cb82c5a8e13568ee9305787ad1575db9d3",
+      "final_sha256": "e72c09b3c0265b82f79f55b8270572cb82c5a8e13568ee9305787ad1575db9d3",
+      "final_bytes": 5866
+    },
+    {
+      "path": "tests/test_shared_web_api.py",
+      "git_blob": "ae9c1d913e8f427a553e1a19da05d2f09269250e",
+      "bytes": 8309,
+      "sha256": "d6138e6f44b947b79ce4e69d2ee1b011f95f095d439ad829447f4008920500c0",
+      "final_sha256": "d6138e6f44b947b79ce4e69d2ee1b011f95f095d439ad829447f4008920500c0",
+      "final_bytes": 8309
+    },
+    {
+      "path": "tests/test_isolated_pricing_integration.py",
+      "git_blob": "f3c065572cb103d24a30f4fa8138d5c56791e261",
+      "bytes": 17005,
+      "sha256": "9f78e4f49b971126dd58643f7dacb585f35c2d6bd6604aecba9f414bc27e14fa",
+      "final_sha256": "9f78e4f49b971126dd58643f7dacb585f35c2d6bd6604aecba9f414bc27e14fa",
+      "final_bytes": 17005
+    },
+    {
+      "path": "tests/test_pricing_adapter_prototype.py",
+      "git_blob": "e0c6d1a8f1dcd7a32cd76018917808815c6cfb3b",
+      "bytes": 6602,
+      "sha256": "3b412146d4c05378eeefc6cce6ff01d6b81881dd9256a5abb16e7e6548c1ab62",
+      "final_sha256": "3b412146d4c05378eeefc6cce6ff01d6b81881dd9256a5abb16e7e6548c1ab62",
+      "final_bytes": 6602
+    },
+    {
+      "path": "tests/test_actual_web_binding.py",
+      "git_blob": "e02ec75d8a0a8e85d1dad31c43255f1f21fad7b5",
+      "bytes": 2674,
+      "sha256": "3baad006b558dfc0927013fcf1cee04e7018caebca5672076532bd8767eaa85e",
+      "final_sha256": "3baad006b558dfc0927013fcf1cee04e7018caebca5672076532bd8767eaa85e",
+      "final_bytes": 2674
+    },
+    {
+      "path": "tests/test_shared_pricing_wiring.py",
+      "git_blob": "eac2ebacf48522ed5c25be7e76cdf7cac864c761",
+      "bytes": 12912,
+      "sha256": "fc4b278fd54b7a062a9644cead0191af5da5a9c1f34c5029c0be97fab16e4c0a",
+      "final_sha256": "fc4b278fd54b7a062a9644cead0191af5da5a9c1f34c5029c0be97fab16e4c0a",
+      "final_bytes": 12912
+    },
+    {
+      "path": "shared_pricing_contract.py",
+      "git_blob": "1dfc335044e6ced82d8088629befd116ea5e217b",
+      "bytes": 8506,
+      "sha256": "259c9da81af3668f960e79a5f83fa2ae590fcfc2733394b4887eb1535c52897a",
+      "final_sha256": "259c9da81af3668f960e79a5f83fa2ae590fcfc2733394b4887eb1535c52897a",
+      "final_bytes": 8506
+    },
+    {
+      "path": "shared_pricing_wiring.py",
+      "git_blob": "c986139e3e50da521d4d59e8e06a2193872c14dc",
+      "bytes": 7343,
+      "sha256": "a7c96d9c2b7b07505d919692f9c187ff16491808bb05d7b105db36a09ae2856a",
+      "final_sha256": "a7c96d9c2b7b07505d919692f9c187ff16491808bb05d7b105db36a09ae2856a",
+      "final_bytes": 7343
+    },
+    {
+      "path": "isolated_pricing_integration.py",
+      "git_blob": "9685bcd2a52984aa4801549f3f2bcbf702ee7b20",
+      "bytes": 19546,
+      "sha256": "58c7c54f46b44bf8729ef84bd1653694281ab4c15cafd719a7f1c5ef8cacf8b0",
+      "final_sha256": "58c7c54f46b44bf8729ef84bd1653694281ab4c15cafd719a7f1c5ef8cacf8b0",
+      "final_bytes": 19546
+    },
+    {
+      "path": "pricing_adapter_prototype.py",
+      "git_blob": "a9ecdb5159c0861362f10c7e6ba2858a2ddd2e87",
+      "bytes": 15943,
+      "sha256": "c387266e7c6b848b95be79015e49544546fd02bb1ae45be07d9ab75e68eeae37",
+      "final_sha256": "c387266e7c6b848b95be79015e49544546fd02bb1ae45be07d9ab75e68eeae37",
+      "final_bytes": 15943
+    },
+    {
+      "path": "scripts/__init__.py",
+      "git_blob": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "final_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "final_bytes": 0
+    },
+    {
+      "path": "scripts/strategy_dashboard.py",
+      "git_blob": "8a37622ac5f7738e4e116e7e11f265cb4871c278",
+      "bytes": 16790,
+      "sha256": "80af49584d366d8cd4c8b50e1a697ac85737d9022fd190e4eb319494ef5d44bc",
+      "final_sha256": "bc4a83da9568d9ffb662ef29e40af406c97950388bba4e6b0c9e1c11471e8dee",
+      "final_bytes": 22143
+    },
+    {
+      "path": "scripts/strategy_execution.py",
+      "git_blob": "db73f51cfbe5dcb6042b4670a152f7a6b8d19f52",
+      "bytes": 29912,
+      "sha256": "50cfc68a08d067e60800b2683d53e51300929e257bc41bdea2bbdee352c32091",
+      "final_sha256": "50cfc68a08d067e60800b2683d53e51300929e257bc41bdea2bbdee352c32091",
+      "final_bytes": 29912
+    },
+    {
+      "path": "scripts/setup_selection.py",
+      "git_blob": "f3e12efc234c0d915a1a4ed9bd15a3a2eda7bd3f",
+      "bytes": 31164,
+      "sha256": "7bc0434e5def3871bf3763546e5c5351b0200915ef9d7efb35f3575f974aba98",
+      "final_sha256": "7bc0434e5def3871bf3763546e5c5351b0200915ef9d7efb35f3575f974aba98",
+      "final_bytes": 31164
+    },
+    {
+      "path": "scripts/strategy_pipeline.py",
+      "git_blob": "f4a9bfc3609ab15b035f4a7b4072e407052a9f2f",
+      "bytes": 35389,
+      "sha256": "34049b448c9642541d81a625b8884ce238c545c93eeded724d02f1ce8366bea3",
+      "final_sha256": "34049b448c9642541d81a625b8884ce238c545c93eeded724d02f1ce8366bea3",
+      "final_bytes": 35389
+    },
+    {
+      "path": "scripts/db.py",
+      "git_blob": "96a43ba5b3db3059db2d1bb2e68f251c4f2a382b",
+      "bytes": 195605,
+      "sha256": "cdadff4d2236b21e8cc2cf244316f6fc8e7b00d8a2f62779087fb878eea01692",
+      "final_sha256": "cdadff4d2236b21e8cc2cf244316f6fc8e7b00d8a2f62779087fb878eea01692",
+      "final_bytes": 195605
+    },
+    {
+      "path": "scripts/pipeline_postflight.py",
+      "git_blob": "03423b9b18a6bf888cf23b8c2897c357f719e8f0",
+      "bytes": 40109,
+      "sha256": "7f8f635b7f30265519c4dac73a9b1f4f6095b1ee4213d414ac19ad4bd2216e0e",
+      "final_sha256": "7f8f635b7f30265519c4dac73a9b1f4f6095b1ee4213d414ac19ad4bd2216e0e",
+      "final_bytes": 40109
+    },
+    {
+      "path": "scripts/strategy_pipeline_store.py",
+      "git_blob": "1230acb8e8042f846fe3d3eadb9f458962cfb6b8",
+      "bytes": 3644,
+      "sha256": "d61fdc7211c931f49d25cf52dabf7f611a58e6c2d5230c9dc45ef8d2c6d5dba0",
+      "final_sha256": "d61fdc7211c931f49d25cf52dabf7f611a58e6c2d5230c9dc45ef8d2c6d5dba0",
+      "final_bytes": 3644
+    },
+    {
+      "path": "scripts/research_strategies.py",
+      "git_blob": "824a855b9fd84d2614164a940bbaf65fe62ab07a",
+      "bytes": 5665,
+      "sha256": "2929fa5caa9b81e7176a2ee7587e25e721940795bb73c26bc38ea736004412fe",
+      "final_sha256": "2929fa5caa9b81e7176a2ee7587e25e721940795bb73c26bc38ea736004412fe",
+      "final_bytes": 5665
+    },
+    {
+      "path": "scripts/strategy_metrics.py",
+      "git_blob": "82b068bface39c0ad3e1a05e1b1371b016366aa1",
+      "bytes": 7328,
+      "sha256": "5f735c38e6a88ef47545894626dbb738d5c517c99934b153aca49a869501c6a0",
+      "final_sha256": "5f735c38e6a88ef47545894626dbb738d5c517c99934b153aca49a869501c6a0",
+      "final_bytes": 7328
+    },
+    {
+      "path": "scripts/strategy_webull_selection.py",
+      "git_blob": "eb101b194ce9a05df0645660d39c2f0fa89629d5",
+      "bytes": 6987,
+      "sha256": "ca80eb6240d3157e12c254f7a04b3900855a3e1751928c85036215c66d8ac793",
+      "final_sha256": "ca80eb6240d3157e12c254f7a04b3900855a3e1751928c85036215c66d8ac793",
+      "final_bytes": 6987
+    },
+    {
+      "path": "scripts/strategy_webull_market_data.py",
+      "git_blob": "f694a36a72fc0c5b390e54349733dd8d1b4af276",
+      "bytes": 23134,
+      "sha256": "b3e86ff8c9c3f0aeb8f9bd651014d14669465642bdc201e22e8e6dc56108090e",
+      "final_sha256": "b3e86ff8c9c3f0aeb8f9bd651014d14669465642bdc201e22e8e6dc56108090e",
+      "final_bytes": 23134
+    },
+    {
+      "path": "scripts/strategy_webull_quotes.py",
+      "git_blob": "6c8a81d9b2aec006d0cfe288a7ca32d112ba4643",
+      "bytes": 11656,
+      "sha256": "90655c4d0df262c1c4488f7c395005d8e92343f8717fc2df1facbd96b93bbf4c",
+      "final_sha256": "90655c4d0df262c1c4488f7c395005d8e92343f8717fc2df1facbd96b93bbf4c",
+      "final_bytes": 11656
+    },
+    {
+      "path": "scripts/strategy_execution_runtime.py",
+      "git_blob": "aa6ffd5faf36c1dd471a9a2026b28bbb30328ff5",
+      "bytes": 42047,
+      "sha256": "f5f111ed610e95c1d20acc0af24fe45f51585f7c943d99acd0c84e86e119f2bf",
+      "final_sha256": "f5f111ed610e95c1d20acc0af24fe45f51585f7c943d99acd0c84e86e119f2bf",
+      "final_bytes": 42047
+    },
+    {
+      "path": "scripts/bull_flag_companion.py",
+      "git_blob": "004e4dc4c576bca73930793cf8bde6910bebd10e",
+      "bytes": 13812,
+      "sha256": "a8602c85f0dd49dc2db3ef4a0832095b9c0166570e8420db2e4a9cdc65c11c07",
+      "final_sha256": "a8602c85f0dd49dc2db3ef4a0832095b9c0166570e8420db2e4a9cdc65c11c07",
+      "final_bytes": 13812
+    },
+    {
+      "path": "scripts/bull_flag_strategy.py",
+      "git_blob": "3b11dfd76c351300e3439e0a6b2ca43ed76e1986",
+      "bytes": 5039,
+      "sha256": "29e05116f8614b4e03d3eb6d626053136b26392dd9484ec69cd48472b716933f",
+      "final_sha256": "29e05116f8614b4e03d3eb6d626053136b26392dd9484ec69cd48472b716933f",
+      "final_bytes": 5039
+    },
+    {
+      "path": "scripts/pattern_strategy.py",
+      "git_blob": "c797afe5e6b3be1ba26e20ba3ec4fa5bd26a9259",
+      "bytes": 5483,
+      "sha256": "8f7b469a68afe06e783092ebf62cb120f2319569feaa61d25cbcae6cdd90d01e",
+      "final_sha256": "8f7b469a68afe06e783092ebf62cb120f2319569feaa61d25cbcae6cdd90d01e",
+      "final_bytes": 5483
+    },
+    {
+      "path": "scripts/swing_patterns.py",
+      "git_blob": "9d8e99d292dd0f16be998f24203d33a6af5f8c27",
+      "bytes": 10060,
+      "sha256": "8d8fa48daa829f37624d9baa461148da8b23b57607063e78b8e22a7b5c5c5cdb",
+      "final_sha256": "8d8fa48daa829f37624d9baa461148da8b23b57607063e78b8e22a7b5c5c5cdb",
+      "final_bytes": 10060
+    },
+    {
+      "path": "scripts/chart_patterns.py",
+      "git_blob": "dde1ba79610c529f97bdc68336e317639f6833a5",
+      "bytes": 14601,
+      "sha256": "546cb721be567ae8aa400a55a6cd33eb265be313961b96132cd13926107657b8",
+      "final_sha256": "546cb721be567ae8aa400a55a6cd33eb265be313961b96132cd13926107657b8",
+      "final_bytes": 14601
+    },
+    {
+      "path": "scripts/backtest_core.py",
+      "git_blob": "47164d7dc14cecbaf2dc782a264957067c2fbe6c",
+      "bytes": 27924,
+      "sha256": "348f9d53ea2ca0c506ae49aecc8b37ec7e1ae9a1c31ef253e81947a92d621fe5",
+      "final_sha256": "348f9d53ea2ca0c506ae49aecc8b37ec7e1ae9a1c31ef253e81947a92d621fe5",
+      "final_bytes": 27924
+    },
+    {
+      "path": "scripts/indicators.py",
+      "git_blob": "8ed70f383203820d68b893a4cf978b345e43de66",
+      "bytes": 3009,
+      "sha256": "9feece6f7dd98dbaf9866595dd969ab993e12773a6051fd9339c9c6e051b7f70",
+      "final_sha256": "9feece6f7dd98dbaf9866595dd969ab993e12773a6051fd9339c9c6e051b7f70",
+      "final_bytes": 3009
+    },
+    {
+      "path": "scripts/research_dataset.py",
+      "git_blob": "38c1566363216cb868e224ab9162b8a040e1967f",
+      "bytes": 11497,
+      "sha256": "c909101a8806233dbf9c4062d1630bd99e89175b0121c534f769969eb239c164",
+      "final_sha256": "c909101a8806233dbf9c4062d1630bd99e89175b0121c534f769969eb239c164",
+      "final_bytes": 11497
+    },
+    {
+      "path": "scripts/signal_handoff.py",
+      "git_blob": "888c49f4b3db4a5843b3725588d658ed0daab137",
+      "bytes": 10929,
+      "sha256": "505f7bcd510a684ad7b16356ad180f1665fa92b857a0e45a02f7ba9700871c77",
+      "final_sha256": "505f7bcd510a684ad7b16356ad180f1665fa92b857a0e45a02f7ba9700871c77",
+      "final_bytes": 10929
+    },
+    {
+      "path": "scripts/strategy_backtest.py",
+      "git_blob": "0d8a8ee05de16cd2a2bfd14c54438289883cc96e",
+      "bytes": 13410,
+      "sha256": "72fa915e689de2e034aa4940bc85e9838aef13da6b89836f7406c319b78be8d5",
+      "final_sha256": "72fa915e689de2e034aa4940bc85e9838aef13da6b89836f7406c319b78be8d5",
+      "final_bytes": 13410
+    },
+    {
+      "path": "scripts/trade_disposition.py",
+      "git_blob": "1f5c923ff89855d7956f537ea4b0b7593e3b2c26",
+      "bytes": 24457,
+      "sha256": "6da399754be973323b6a9f859e1df2306c226de11d22d0d15c1f7b5880e5ae85",
+      "final_sha256": "6da399754be973323b6a9f859e1df2306c226de11d22d0d15c1f7b5880e5ae85",
+      "final_bytes": 24457
+    }
+  ]
+}
