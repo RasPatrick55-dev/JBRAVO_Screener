@@ -1,0 +1,13 @@
+{
+  "name": "paqiyd-neutral-root",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "paqiyd-neutral-main": "1.0.0"
+  },
+  "scripts": {
+    "preinstall": "node -e \"require('node:fs').writeFileSync('FORBIDDEN-LIFECYCLE','unexpected',{flag:'wx'});process.exit(97)\"",
+    "install": "node -e \"require('node:fs').writeFileSync('FORBIDDEN-LIFECYCLE','unexpected',{flag:'wx'});process.exit(97)\"",
+    "postinstall": "node -e \"require('node:fs').writeFileSync('FORBIDDEN-LIFECYCLE','unexpected',{flag:'wx'});process.exit(97)\""
+  }
+}
