@@ -80,6 +80,75 @@ def display_selection(connection, batch, primary_run_id, *, base_dir=ROOT, now=N
     return verified
 
 
+def pricing_reporting(verified, candidate_rows):
+    """Project already verified pricing evidence; never price, query, or authorize."""
+    result = dict(pricing_outcome='UNKNOWN', pricing_evidence_state='UNKNOWN_OR_MISMATCH',
+        primary_candidate_count=None, primary_archive_id=None, primary_scan_run_id=None,
+        unified_original_count=None, unified_priced_count=None, unified_excluded_count=None)
+    from scripts import setup_selection as selection
+    try:
+        primary, record = verified['primary'], verified['record']
+        # Webull selection has a distinct limit/capture evidence contract, not IEX pricing.
+        if 'webull_hours' in primary['session'] or 'webull_hours' in record['session']:
+            return result
+        if not (record['schema'] == 'jbravo.unified-setup-selection.v1' and
+                record['status'] == 'COMPLETED_UNIFIED_SETUP_SELECTION' and
+                record['run_id'] == selection.selection_id(primary['run_id']) and
+                record['primary_run_id'] == primary['run_id'] and
+                record['parent_report_sha256'] == selection.digest(primary) and
+                record['source_bindings'] == primary['source_bindings'] and
+                record['session'] == primary['session'] and
+                verified['result_sha256'] == selection.digest(record) and
+                record['paper_only'] is True and record['research_qualified'] is False and
+                record['execution_authorized'] is False and record['order_submission_authorized'] is False):
+            return result
+        batch = primary['batch']
+        count = batch['candidate_count']
+        if not (type(count) is int and 0 <= count <= 3 and isinstance(batch['proposals'], list) and
+                len(batch['proposals']) == len(candidate_rows) == count and
+                re.fullmatch(r'[0-9a-f]{64}', batch['archive_id']) and
+                re.fullmatch(r'[0-9a-f]{64}', batch['scan_run_id'])):
+            return result
+        result.update(primary_candidate_count=count, primary_archive_id=batch['archive_id'],
+                      primary_scan_run_id=batch['scan_run_id'])
+        chosen = record['selection']
+        summary, specification = chosen['pricing'], record['specification']
+        if not (summary['policy'] == selection.PRICE_FILTER and
+                specification['price_filter'] == selection.PRICE_FILTER and
+                specification['price_evidence_sha256'] == selection.digest(dict(
+                    inputs=record['execution_price_inputs'],
+                    missing=record['execution_missing_kinds'],summary=summary))):
+            return result
+        original, kept, excluded = (summary['original_signal_ids'],
+                                   chosen['selected_signal_ids'], summary['exclusions'])
+        tickets = record['execution_orders']
+        setups, ranked = chosen['selected_setups'], chosen['ranked_setups']
+        if not (all(isinstance(v,list) for v in (original,kept,excluded,setups,ranked)) and
+                isinstance(tickets,dict) and len(original) <= 3 and len(set(original)) == len(original) and
+                original == [x['proposal']['signal_id'] for x in ranked[:3]] and
+                kept == [x['proposal']['signal_id'] for x in setups]):
+            return result
+        excluded_ids = [item['signal_id'] for item in excluded]
+        if not (len(set(kept)) == len(kept) and len(set(excluded_ids)) == len(excluded_ids) and
+                set(kept).isdisjoint(excluded_ids) and set(original) == set(kept) | set(excluded_ids) and
+                kept == [sid for sid in original if sid in tickets] and set(tickets) == set(kept) and
+                excluded_ids == [sid for sid in original if sid not in tickets] and
+                all(item['reason'] == 'NO_PRICEABLE_IEX_REFERENCE' and
+                    item['rank'] == original.index(item['signal_id']) + 1 and
+                    item['signal_session'] == primary['session']['signal_session'] for item in excluded)):
+            return result
+        outcome = ('NO_SIGNALS' if not original else 'NO_PRICEABLE_SELECTION' if not kept else
+                   'PARTIALLY_PRICED' if excluded else 'ALL_PRICED')
+        if summary['outcome'] != outcome:
+            return result
+        result.update(pricing_outcome=outcome,pricing_evidence_state='VERIFIED_SOURCE_BOUND',
+            unified_original_count=len(original),unified_priced_count=len(kept),
+            unified_excluded_count=len(excluded))
+    except (KeyError,TypeError,ValueError,AttributeError):
+        pass
+    return result
+
+
 def handoff_readiness(verified, candidate_rows, *, base_dir=ROOT, now=None):
     """Candidate preparation readiness only; broker checks still precede every order."""
     from scripts import strategy_pipeline as pipeline, strategy_execution as execution
@@ -100,12 +169,15 @@ def handoff_readiness(verified, candidate_rows, *, base_dir=ROOT, now=None):
             execution.prepare_handoff(primary, candidate_rows, now=now)
     except Exception as error:
         reasons.append(failure_code(error))
+    reporting = pricing_reporting(verified, candidate_rows)
     if not verified['record']['selection']['selected_setups']:
+        # Preserve established machine-facing empty-selection blocker; pricing_outcome
+        # carries the separate explanation without changing legacy consumer behavior.
         reasons.append('unified_selection_no_buy_signals')
     return dict(selection_ready=True, entry_ready=not reasons,
         entry_block_reason=reasons[0] if reasons else None, entry_block_reasons=reasons,
         entry_readiness_scope='PREPARED_PAPER_HANDOFF_ONLY', broker_preflight_required=True,
-        order_submission_authorized=False, paper_only=True)
+        order_submission_authorized=False, paper_only=True, **reporting)
 
 
 def clean(value):
@@ -146,7 +218,10 @@ def snapshot(*, base_dir=ROOT, now=None):
         rows_final=0,source='postgres',source_detail='strategy_primary:unavailable',entry_ready=False,
         completion_status='unverified',computation_complete=False,
         completion_scope='STRATEGY_COMPUTATION_ONLY',completion_evidence=None,
-        research_qualified=False,operating_acceptance=False,order_submission_authorized=False)
+        research_qualified=False,operating_acceptance=False,order_submission_authorized=False,
+        pricing_outcome='UNKNOWN',pricing_evidence_state='UNAVAILABLE',
+        primary_candidate_count=None,primary_archive_id=None,primary_scan_run_id=None,
+        unified_original_count=None,unified_priced_count=None,unified_excluded_count=None)
     conn=None
     try:
         conn=db.get_db_conn()
@@ -214,7 +289,10 @@ def api_payload(kind, args, *, base_dir=ROOT, now=None):
             return dict(result,ok=False,status='ERROR',rows=[],rows_final=0,source_detail='strategy_primary:batch_changed',
                 entry_ready=False,entry_block_reason='strategy_primary:batch_changed',
                 entry_block_reasons=['strategy_primary:batch_changed'],order_submission_authorized=False,
-                completion_status='unverified',computation_complete=False,completion_evidence=None)
+                completion_status='unverified',computation_complete=False,completion_evidence=None,
+                pricing_outcome='UNKNOWN',pricing_evidence_state='GENERATION_MISMATCH',
+                primary_candidate_count=None,primary_archive_id=None,primary_scan_run_id=None,
+                unified_original_count=None,unified_priced_count=None,unified_excluded_count=None)
     if unified is not None and kind in {'metrics','backtest'}:
         from scripts.setup_selection import dashboard_reports
         return dashboard_reports(kind,result,unified,unified_reports,args)
