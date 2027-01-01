@@ -1,0 +1,49 @@
+name: Public coordinated dependency shortlist metadata R001
+on:
+  push:
+    branches: [codex/pipeline-coordinated-index-log-four-reconciliation-r001-once-20270101]
+    paths:
+      - .github/workflows/pipeline-coordinated-index-log-four-reconciliation-r001-once.yml
+      - ci/pipeline-coordinated-index-log-four-reconciliation-r001/**
+permissions: {}
+concurrency:
+  group: pipeline-coordinated-index-log-four-reconciliation-r001-once-20270101
+  cancel-in-progress: false
+jobs:
+  public-metadata:
+    # INACTIVE TEMPLATE. Exact owner-approved finalization only.
+    if: ${{ github.repository == 'RasPatrick55-dev/JBRAVO_Screener' && github.event_name == 'push' && github.ref == 'refs/heads/codex/pipeline-coordinated-index-log-four-reconciliation-r001-once-20270101' && github.event.created == true && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - name: Fixed public metadata shortlist wave only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REPOSITORY" = RasPatrick55-dev/JBRAVO_Screener
+          test "$GITHUB_REF" = refs/heads/codex/pipeline-coordinated-index-log-four-reconciliation-r001-once-20270101
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$ImageOS" = ubuntu24
+          test "$ImageVersion" = 20261129.29.1
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gate_sha=62ca87a6e258ad4ba4c2c5bc8809e16d7a17644462ef8ccf3d102fec2d13c805
+          approval_expires_unix=1798823098
+          approved_parent=45fd973f0caa7da91fefa1b9720a4664a8f2b46a
+          [[ "$gate_sha" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$approval_expires_unix" =~ ^[0-9]{10}$ ]]
+          test "$((approval_expires_unix-$(date -u +%s)))" -ge 465
+          root="$(mktemp -d)"
+          mkdir -m 700 "$root/home" "$root/source"
+          g() { env -i PATH=/usr/bin:/bin HOME="$root/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 /usr/bin/git "$@"; }
+          g -C "$root" init -q
+          /usr/bin/timeout --signal=TERM --kill-after=5s 45s env -i PATH=/usr/bin:/bin HOME="$root/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 /usr/bin/git -C "$root" -c credential.helper= fetch --no-tags --no-recurse-submodules --depth=2 https://github.com/RasPatrick55-dev/JBRAVO_Screener.git "$GITHUB_SHA" >/dev/null 2>&1
+          test "$(g -C "$root" rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          test "$(g -C "$root" rev-parse FETCH_HEAD^)" = "$approved_parent"
+          test "$(g -C "$root" rev-list --parents -n1 FETCH_HEAD | wc -w)" = 2
+          for leaf in run_wave.py metadata_gate.py index_filter.py projection.py shortlist.py FIRST_WAVE.json RECONCILIATION.json SOURCE_MANIFEST.json APPROVED_SCOPE.json; do
+            g -C "$root" show "FETCH_HEAD:ci/pipeline-coordinated-index-log-four-reconciliation-r001/$leaf" > "$root/source/$leaf"
+          done
+          printf '%s  %s\n' 00dbd736795cb0610b38f52f60e9c6d8a47af9eaf1ef525ab7c17233c55fc621 "$root/source/run_wave.py" 16f24ec2f9d7547b4ded52f196365d5fda5ba3da64698fa446573d1dca863cce "$root/source/SOURCE_MANIFEST.json" "$gate_sha" "$root/source/APPROVED_SCOPE.json" | /usr/bin/sha256sum -c - >/dev/null
+          test "$((approval_expires_unix-$(date -u +%s)))" -ge 420
+          env -i PATH=/usr/bin:/bin LANG=C.UTF-8 GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SHA="$GITHUB_SHA" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_OS="$RUNNER_OS" ImageOS="$ImageOS" ImageVersion="$ImageVersion" /usr/bin/timeout --signal=TERM --kill-after=2s 420s /usr/bin/python3 -I -B -S "$root/source/run_wave.py" "$gate_sha"
