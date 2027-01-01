@@ -1,0 +1,136 @@
+"""Inert bounded batch inspection. No source filesystem, writer or live route."""
+import archive_inspection as obs
+import admission_glue as a
+import materialization as m
+import package_admission as pkg
+
+ACTUAL_BATCH_SEAL=None
+BATCH_OCTAL_HOLD=None
+BATCH_NATIVE_HOLD=None
+BATCH_TEXT_HOLD=None
+ACTUAL_OBSERVER_SEAL=None
+FETCH_SHA="d5f08a8265b779c4f9eb8592747d6c300c9cf70e3ab1e4b77fde234c4af8f994"
+class Hold(ValueError):pass
+def need(ok,code):
+    if not ok:raise Hold(code)
+def h(v):return pkg.h(v)
+def digest(v):return a.digest(v)
+
+def scope_plan(scope_raw,fetch_raw=None,*,fictional=False):
+    """Pure exact location and archive identity bridge; not a transport receipt."""
+    need(type(fictional)is bool,"FIXTURE")
+    if fictional:
+        need(fetch_raw is None,"FIXTURE_FETCH")
+        entries=a.fixture_scope(scope_raw)
+        paths=tuple(sorted(entries))
+        targets={}
+        for p in paths:
+            e=entries[p];k=(e["name"],e["version"])
+            pair=(e["resolved"],e["integrity"])
+            need(k not in targets or targets[k]==pair,"DUPLICATE_COORDINATE")
+            targets[k]=pair
+        return tuple((i,*k,*targets[k]) for i,k in enumerate(sorted(targets))),tuple((p,entries[p]["name"],entries[p]["version"]) for p in paths)
+    need(type(scope_raw)is bytes and len(scope_raw)==pkg.SCOPE_BYTES and pkg.sha(scope_raw)==pkg.SCOPE_SHA,"SCOPE_PIN")
+    need(type(fetch_raw)is bytes and len(fetch_raw)==53810 and pkg.sha(fetch_raw)==FETCH_SHA,"FETCH_PIN")
+    q=pkg.strict_json(scope_raw,262144);f=pkg.strict_json(fetch_raw,65536)
+    need(q["actual_authority"] is False and f["authority"] is False and f["count"]==223 and f["per_cap"]==m.Limits().compressed,"SCOPE")
+    targets=tuple((r["ordinal"],r["name"],r["version"],r["url"],r["integrity"]) for r in f["targets"])
+    coords={(n,v):(u,s) for _,n,v,u,s in targets}
+    selected={(r["name"],r["version"]):(r["resolved"],r["integrity"]) for r in q["identities"]}
+    paths=tuple((r["path"],r["name"],r["version"]) for r in q["locations"])
+    need(len(targets)==len(coords)==len(selected)==223 and selected==coords and tuple(r[0] for r in targets)==tuple(range(223)),"COORDINATES")
+    need(len(paths)==len({p for p,_,_ in paths})==225 and {(n,v) for _,n,v in paths}==set(coords),"LOCATIONS")
+    return targets,paths
+
+def _batch(scope_raw,fetch_raw,transport,read,*,fictional):
+    """Private pure candidate seam; future real adapter unbound. read(ordinal)
+    must supply one immutable held byte object, never a network callback."""
+    global BATCH_OCTAL_HOLD,BATCH_NATIVE_HOLD,BATCH_TEXT_HOLD
+    BATCH_OCTAL_HOLD=None;BATCH_NATIVE_HOLD=None;BATCH_TEXT_HOLD=None
+    targets,paths=scope_plan(scope_raw,fetch_raw,fictional=fictional)
+    need(type(transport)is dict and set(transport)=={"rows","transport_sha256","custody_sha256","fixture_only","authority"},"TRANSPORT")
+    need(h(transport["transport_sha256"]) and h(transport["custody_sha256"]) and transport["fixture_only"] is fictional and transport["authority"] is False,"TRANSPORT")
+    rows=transport["rows"];need(type(rows)is tuple and len(rows)==len(targets),"TRANSPORT_ROWS")
+    pins={};compressed=0;lim=m.Limits();cap=m.BatchLimits()
+    for target,row in zip(targets,rows):
+        need(type(row)is tuple and len(row)==7 and type(row[0])is int and row[:5]==target and type(row[5])is int and 18<=row[5]<=lim.compressed and h(row[6]),"TRANSPORT_ROW")
+        compressed+=row[5];need(compressed<=cap.unique_compressed,"COMPRESSED_CAP")
+        pins[row[1:3]]=row
+    observations=[];physical=0;file_count=0;chars=0;receipt_bytes=4096;seen={};spelling={};dups={};class_counts={};review=set();hold_count=0
+    locset={p.lower():p for p,_,_ in paths}
+    need(len(locset)==len(paths),"LOCATION_ALIAS")
+    for p,n,v in paths:
+        parts,names=m.location(p);need(names[-1]==n,"LOCATION_IDENTITY")
+        for i in range(1,len(parts)):
+            if parts[i]=="node_modules":
+                ancestor="/".join(parts[:i]);need(locset.get(ancestor.lower())==ancestor,"MISSING_PARENT")
+        pin=pins[(n,v)]
+        raw=read(pin[0]);need(type(raw)is bytes and len(raw)==pin[5] and pkg.sha(raw)==pin[6],"HELD_ARCHIVE_PIN")
+        try:o=obs._observe(raw,scope_raw,p,fictional)
+        except m.Hold as exc:
+            if exc.args==("OCTAL",) and type(getattr(exc,"octal_failure",None)) is dict:
+                BATCH_OCTAL_HOLD={"ordinal":pin[0],**exc.octal_failure}
+            if exc.args in (("TEXT_PADDING",),("TEXT_FIELD",)) and type(getattr(exc,"text_failure",None)) is dict:
+                BATCH_TEXT_HOLD={"ordinal":pin[0],**exc.text_failure}
+            raise
+        except obs.elf.Hold as exc:
+            if type(getattr(exc,"native_failure",None))is dict:
+                BATCH_NATIVE_HOLD={"ordinal":pin[0],**exc.native_failure}
+            raise
+        del raw
+        r=o["record"];z=o["receipt"]
+        need((r["name"],r["version"],r["resolved"],r["integrity"],r["compressed_bytes"],z["archive_sha256"])==pin[1:],"RECORD_PIN")
+        # Repeated coordinates must have identical complete record and receipt
+        # content except the explicitly modeled physical location.
+        k=(n,v);same=digest([{k:v for k,v in x.items() if k!="location"} for x in (r,z)])
+        need(k not in dups or dups[k]==same,"DUPLICATE_ARCHIVE_DRIFT");dups[k]=same
+        m.validate_receipt_shape(z,lim)
+        for leaf,size,sha,orig_exec in z["files"]:
+            physical+=size;file_count+=1;need(physical<=cap.physical and file_count<=cap.files,"PHYSICAL_CAP")
+            path=p+"/"+leaf;key=path.lower()
+            need(key not in seen,"FILE_COLLISION");seen[key]=path
+            x=path.split("/")
+            for j in range(1,len(x)+1):
+                q="/".join(x[:j]);key=q.lower()
+                if key not in spelling:
+                    spelling[key]=q;chars+=len(q);need(len(spelling)<=cap.path_nodes and chars<=cap.path_chars,"PATH_CAP")
+                else:need(spelling[key]==q,"CASE_COLLISION")
+        for kind,count in o["file_class_counts"].items():class_counts[kind]=class_counts.get(kind,0)+count
+        review.update(o["file_class_review_required"])
+        hold_count+=bool(o["holds"] or o["file_class_review_required"])
+        receipt_bytes+=len(a.canonical(o))+1;need(receipt_bytes<=cap.receipt_chars,"RECEIPT_CAP")
+        observations.append(o)
+    for key in seen:
+        x=key.split("/");need(not any("/".join(x[:j]) in seen for j in range(1,len(x))),"FILE_PARENT_ALIAS")
+    need(len(dups)==len(targets) and sum(class_counts.values())==file_count,"CLOSURE_COUNTS")
+    return {"schema":"BATCH_INSPECTION_R002","fixture_only":fictional,"scope_sha256":pkg.sha(scope_raw),
+            "fetch_scope_sha256":None if fictional else FETCH_SHA,
+            "transport_sha256":transport["transport_sha256"],"custody_sha256":transport["custody_sha256"],
+            "transport_rows_sha256":digest(rows),"observations":tuple(observations),
+            "unique_archives":len(targets),"physical_locations":len(paths),"unique_compressed_bytes":compressed,
+            "physical_bytes":physical,"files":file_count,"path_nodes":len(spelling),"path_chars":chars,
+            "receipt_projection_bytes":receipt_bytes,"class_counts":class_counts,"classes_requiring_review":sorted(review),
+            "class_dispositions":{k:obs.CLASS_DISPOSITIONS[k] for k in class_counts},
+            "locations_with_review_holds":hold_count,"status":"OBSERVED_NOT_ACCEPTED_HOLD",
+            "independent_review_verified":False,"custody_verified":False,"optional_qualified":False,
+            "placement_qualified":False,"abi_qualified":False,"materialized":False,"authority":False}
+
+def inspect_batch(scope_raw,transport,read,*,fictional=False):
+    need(fictional is True,"ACTUAL_BATCH_UNBOUND")
+    return _batch(scope_raw,None,transport,read,fictional=True)
+
+def compare_fixture_observers(first,second,first_terminal,second_terminal):
+    """Compare two already-produced fictional observations, no origin/auth proof."""
+    need(type(first)is dict and type(second)is dict and first is not second,"DISTINCT_FIXTURE")
+    need(first.get("schema")==second.get("schema")=="BATCH_INSPECTION_R002" and
+         first.get("status")==second.get("status")=="OBSERVED_NOT_ACCEPTED_HOLD" and
+         type(first.get("observations")) is tuple and type(second.get("observations")) is tuple and
+         first.get("fixture_only") is True and second.get("fixture_only") is True and
+         first.get("authority") is False and second.get("authority") is False,"FIXTURE")
+    need(h(first_terminal) and h(second_terminal) and first_terminal!=second_terminal,"FIXTURE_TERMINALS")
+    need(digest(first)==digest(second),"OBSERVATION_MISMATCH")
+    return {"status":"FIXTURE_COMPARISON_ONLY_HOLD","batch_sha256":digest(first),
+            "terminal_hashes":(first_terminal,second_terminal),"independent_review_verified":False,"authority":False}
+
+def actual_admission(*args,**kwargs):raise Hold("ACTUAL_INDEPENDENT_BATCH_REVIEW_UNBOUND")
+if __name__=="__main__":raise SystemExit("HOLD_SOURCE_ONLY")
