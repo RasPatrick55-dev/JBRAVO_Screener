@@ -1,0 +1,67 @@
+import type { ScreenerPicksResponse } from "./types";
+
+type PricingCounts = { primary: number; original: number; priced: number; excluded: number };
+export type PricingSummary =
+  | { state: "unknown"; label: "Pricing evidence unavailable" }
+  | { state: "verified"; label: string; counts: PricingCounts };
+
+const unknown = (): PricingSummary => ({ state: "unknown", label: "Pricing evidence unavailable" });
+
+const exactCount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3;
+
+const exactId = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+
+export function pricingSummary(
+  payload: ScreenerPicksResponse | null,
+  source: { isLoading: boolean; isRefreshing: boolean; error: string | null },
+): PricingSummary {
+  if (source.isLoading !== false || source.isRefreshing !== false || source.error !== null ||
+      payload?.ok !== true || payload.source !== "postgres" ||
+      payload.source_detail !== "unified_strategy_screen:BEST_SETUPS" ||
+      payload.completion_scope !== "STRATEGY_COMPUTATION_ONLY" ||
+      payload.research_qualified !== false || payload.operating_acceptance !== false ||
+      payload.order_submission_authorized !== false ||
+      payload.completion_status !== "verified" || payload.computation_complete !== true ||
+      !["COMPLETE", "EMPTY"].includes(payload.status ?? "") ||
+      payload.pricing_evidence_state !== "VERIFIED_SOURCE_BOUND") return unknown();
+
+  const stamp = payload.run_ts_utc;
+  if (typeof payload.run_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(payload.run_date) ||
+      typeof stamp !== "string" || !/T.+(?:Z|[+-]\d{2}:\d{2})$/.test(stamp) ||
+      !Number.isFinite(Date.parse(stamp)) ||
+      !exactId(payload.primary_archive_id) || !exactId(payload.primary_scan_run_id)) return unknown();
+
+  const primary = payload.primary_candidate_count;
+  const original = payload.unified_original_count;
+  const priced = payload.unified_priced_count;
+  const excluded = payload.unified_excluded_count;
+  if (!exactCount(primary) || !exactCount(original) || !exactCount(priced) || !exactCount(excluded) ||
+      original !== priced + excluded || payload.status !== (priced === 0 ? "EMPTY" : "COMPLETE")) return unknown();
+
+  let label: string;
+  switch (payload.pricing_outcome) {
+    case "NO_SIGNALS":
+      if (original !== 0) return unknown();
+      label = "No signals";
+      break;
+    case "NO_PRICEABLE_SELECTION":
+      if (original === 0 || priced !== 0) return unknown();
+      label = "No priceable selections";
+      break;
+    case "PARTIALLY_PRICED":
+      if (priced === 0 || excluded === 0) return unknown();
+      label = "Partially priced";
+      break;
+    case "ALL_PRICED":
+      if (original === 0 || excluded !== 0) return unknown();
+      label = "All priced";
+      break;
+    default:
+      return unknown();
+  }
+  // Primary candidates and the all-strategy priced selection are independent
+  // populations. Filtered/limited rows are not total pricing evidence.
+  return { state: "verified", label, counts: { primary, original, priced, excluded } };
+}
