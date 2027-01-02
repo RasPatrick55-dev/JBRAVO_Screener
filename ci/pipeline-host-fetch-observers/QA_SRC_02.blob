@@ -1,0 +1,163 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import ScreenerPicksCard from "../src/components/screener/ScreenerPicksCard";
+import type { ScreenerPickRow, ScreenerPicksResponse } from "../src/components/screener/types";
+
+const endpoint = "/api/screener/picks?limit=50&filter=all";
+const unknownLabel = "Pricing: Pricing evidence unavailable.";
+const generation = { run_date: "2026-12-28", run_ts_utc: "2026-12-29T03:45:00+00:00" };
+const row = (symbol: string, rank: number): ScreenerPickRow => ({
+  rank, symbol, exchange: "SYNTHETIC", screened_at_utc: generation.run_ts_utc,
+  final_score: 1, volume: 100, dollar_volume: 12345, price: 123.45,
+  sma_ema_pct: null, entry_price: null, adv20: null, atrp: null,
+});
+const initial: ScreenerPicksResponse = {
+  ...generation,
+  ok: true, status: "COMPLETE", completion_status: "verified", computation_complete: true,
+  source: "postgres", source_detail: "unified_strategy_screen:BEST_SETUPS",
+  completion_scope: "STRATEGY_COMPUTATION_ONLY", research_qualified: false,
+  operating_acceptance: false, order_submission_authorized: false,
+  pricing_evidence_state: "VERIFIED_SOURCE_BOUND", pricing_outcome: "PARTIALLY_PRICED",
+  primary_archive_id: "a".repeat(64), primary_scan_run_id: "b".repeat(64),
+  primary_candidate_count: 2, unified_original_count: 2, unified_priced_count: 1,
+  unified_excluded_count: 1, rows: [row("SYNINITIAL", 1)],
+};
+// A returns the same valid source-bound sample, including timestamp and IDs.
+// It must never restore those counts/rows once B has settled as unknown.
+const lateA: ScreenerPicksResponse = { ...initial, rows: [row("SYNINITIAL", 1)] };
+// B is a successful HTTP response for the same candidate session, but the
+// pricing evidence is not qualified. Null means unknown, not zero/no signals.
+const currentB: ScreenerPicksResponse = {
+  ...initial, pricing_evidence_state: "UNKNOWN_OR_MISMATCH", pricing_outcome: "UNKNOWN",
+  primary_archive_id: null, primary_scan_run_id: null, primary_candidate_count: null,
+  unified_original_count: null, unified_priced_count: null, unified_excluded_count: null,
+  rows: [row("SYNCURRENTB", 1)],
+};
+
+const response = (payload: unknown) => new Response(JSON.stringify(payload));
+const settle = async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
+let container: HTMLDivElement;
+let root: Root | null;
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("EventSource", vi.fn(() => { throw new Error("SSE must not open"); }));
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+const unmount = async () => {
+  if (root) {
+    const mounted = root;
+    root = null;
+    await act(async () => { mounted.unmount(); await settle(); });
+  }
+};
+afterEach(async () => {
+  try { await unmount(); }
+  finally { container.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); }
+});
+const renderCard = async () => {
+  await act(async () => { root!.render(<ScreenerPicksCard />); await settle(); });
+};
+const advance = async (ms: number) => {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); await settle(); });
+};
+const pricingText = () => {
+  const section = container.querySelector('section[aria-label="Screener picks"]');
+  expect(section).not.toBeNull();
+  const paragraphs = Array.from(section!.querySelectorAll("p")).filter(
+    p => p.textContent?.trim().startsWith("Pricing:"),
+  );
+  expect(paragraphs).toHaveLength(1);
+  return paragraphs[0].textContent!.replace(/\s+/g, " ").trim();
+};
+const expectUnknownPricing = () => {
+  // Exact text rules out both previous totals and synthesized zero/No signals.
+  expect(pricingText()).toBe(unknownLabel);
+  expect(container.textContent).not.toMatch(/Primary candidates:|original setups:|priceable:|excluded:|Pricing: No signals\./);
+};
+
+describe("Screener Picks rendered pricing read lifecycle", () => {
+  it("does not publish timed-out same-generation pricing after a newer unknown response", async () => {
+    let resolveA!: (value: ScreenerPicksResponse) => void;
+    const deferredBodyA = new Promise<ScreenerPicksResponse>(resolve => { resolveA = resolve; });
+    const jsonA = vi.fn(() => deferredBodyA);
+    // Unlike a real abort-aware body, this body deliberately stays pending and
+    // can resolve after the deadline and B; fetch itself resolves its headers.
+    const responseA = { ok: true, json: jsonA } as unknown as Response;
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response(initial))
+      .mockResolvedValueOnce(responseA)
+      .mockResolvedValueOnce(response(currentB))
+      .mockRejectedValue(new Error("Unexpected additional fetch"));
+    vi.stubGlobal("fetch", fetcher);
+    const fixtureSnapshot = JSON.stringify([initial, lateA, currentB]);
+
+    await renderCard();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(pricingText()).toBe(
+      "Pricing: Partially priced. Primary candidates: 2; original setups: 2; priceable: 1; excluded: 1.",
+    );
+    expect(container.textContent).toContain("SYNINITIAL");
+
+    // The real polling hook schedules the next read 20s after settlement.
+    await advance(19_999);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(jsonA).toHaveBeenCalledOnce();
+    const signalA = fetcher.mock.calls[1][1]!.signal!;
+    expect(signalA.aborted).toBe(false);
+    expectUnknownPricing();
+    expect(container.textContent).toContain("SYNINITIAL");
+
+    await advance(44_999);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(signalA.aborted).toBe(false);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expectUnknownPricing();
+    await advance(1);
+    expect(signalA.aborted).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Request timeout");
+    expect(container.textContent).toContain("STALE");
+    expect(container.textContent).toContain("SYNINITIAL");
+    expectUnknownPricing();
+
+    // B starts one full interval after the timeout, not while A is in flight.
+    await advance(19_999);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.textContent).toContain("COMPUTE COMPLETE");
+    expect(container.textContent).toContain("SYNCURRENTB");
+    expect(container.textContent).not.toContain("SYNINITIAL");
+    expectUnknownPricing();
+    const bText = container.textContent;
+
+    await act(async () => { resolveA(lateA); await settle(); });
+    expect(signalA.aborted).toBe(true);
+    expect(container.textContent).toBe(bText);
+    expect(container.textContent).not.toContain("SYNINITIAL");
+    expectUnknownPricing();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+
+    // No new path, stream, request mutation, or poll survives disposal.
+    for (const [path, init] of fetcher.mock.calls) {
+      expect(path).toBe(endpoint);
+      expect(init).toMatchObject({ cache: "no-store", headers: { Accept: "application/json" } });
+      expect(init?.method).toBeUndefined(); // default GET, not a write
+      expect(init?.body).toBeUndefined();
+    }
+    expect(EventSource).not.toHaveBeenCalled();
+    expect(JSON.stringify([initial, lateA, currentB])).toBe(fixtureSnapshot);
+    await unmount();
+    await advance(60_000);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(container.textContent).toBe("");
+  });
+});
