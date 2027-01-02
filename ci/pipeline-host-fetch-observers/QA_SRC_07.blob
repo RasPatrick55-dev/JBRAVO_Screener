@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { pricingSummary } from "./pricingSummary";
+import type { ScreenerPicksResponse } from "./types";
+
+const fresh = { isLoading: false, isRefreshing: false, error: null };
+const baseline: ScreenerPicksResponse = {
+  ok: true, status: "COMPLETE", completion_status: "verified", computation_complete: true,
+  source: "postgres", source_detail: "unified_strategy_screen:BEST_SETUPS",
+  completion_scope: "STRATEGY_COMPUTATION_ONLY", research_qualified: false,
+  operating_acceptance: false, order_submission_authorized: false,
+  run_date: "2026-12-28", run_ts_utc: "2026-12-29T03:45:00+00:00",
+  pricing_evidence_state: "VERIFIED_SOURCE_BOUND", pricing_outcome: "ALL_PRICED",
+  primary_archive_id: "a".repeat(64), primary_scan_run_id: "b".repeat(64),
+  primary_candidate_count: 0, unified_original_count: 3, unified_priced_count: 3,
+  unified_excluded_count: 0, rows: [],
+};
+const unavailable = { state: "unknown", label: "Pricing evidence unavailable" };
+
+describe("source-bound Pipeline pricing summary", () => {
+  it.each([
+    ["NO_SIGNALS", 0, 0, 0, "No signals"],
+    ["NO_PRICEABLE_SELECTION", 3, 0, 3, "No priceable selections"],
+    ["PARTIALLY_PRICED", 3, 2, 1, "Partially priced"],
+    ["ALL_PRICED", 3, 3, 0, "All priced"],
+  ] as const)("renders %s with independently verified counts", (pricing_outcome, original, priced, excluded, label) => {
+    const payload: ScreenerPicksResponse = {
+      ...baseline, status: priced === 0 ? "EMPTY" : "COMPLETE", pricing_outcome,
+      unified_original_count: original, unified_priced_count: priced, unified_excluded_count: excluded,
+    };
+    expect(pricingSummary(payload, fresh)).toEqual({
+      state: "verified", label, counts: { primary: 0, original, priced, excluded },
+    });
+  });
+
+  it("never derives totals from displayed or filtered rows", () => {
+    expect(pricingSummary({ ...baseline, rows: [], primary_candidate_count: 1 }, fresh)).toEqual({
+      state: "verified", label: "All priced", counts: { primary: 1, original: 3, priced: 3, excluded: 0 },
+    });
+  });
+
+  it("suppresses cached counts on refresh failure, loading or noninitial refresh", () => {
+    expect(pricingSummary(baseline, { isLoading: false, isRefreshing: false, error: "stale" })).toEqual(unavailable);
+    expect(pricingSummary(baseline, { isLoading: true, isRefreshing: true, error: null })).toEqual(unavailable);
+    expect(pricingSummary(baseline, { isLoading: false, isRefreshing: true, error: null })).toEqual(unavailable);
+  });
+
+  it("does not trust missing, legacy, pending, or mismatched evidence", () => {
+    for (const patch of [
+      { pricing_outcome: undefined }, { pricing_evidence_state: undefined },
+      { pricing_evidence_state: "GENERATION_MISMATCH" as const },
+      { pricing_evidence_state: "UNKNOWN_OR_MISMATCH" as const },
+      { ok: false, status: "ERROR" }, { ok: false, status: "PENDING" },
+      { computation_complete: false }, { run_ts_utc: null }, { primary_archive_id: null },
+    ]) expect(pricingSummary({ ...baseline, ...patch }, fresh)).toEqual(unavailable);
+  });
+
+  it("requires the exact non-authorizing backend source identity and completion scope", () => {
+    for (const patch of [
+      { source: undefined }, { source: "csv" },
+      { source_detail: undefined }, { source_detail: "legacy" },
+      { completion_scope: undefined }, { completion_scope: "LEGACY" },
+      { research_qualified: undefined }, { research_qualified: true },
+      { operating_acceptance: undefined }, { operating_acceptance: true },
+      { order_submission_authorized: undefined }, { order_submission_authorized: true },
+    ]) expect(pricingSummary({ ...baseline, ...patch }, fresh)).toEqual(unavailable);
+  });
+
+  it("refuses invalid or contradictory population/outcome values", () => {
+    for (const patch of [
+      { primary_candidate_count: -1 }, { unified_priced_count: 4 },
+      { unified_priced_count: 1.5 }, { unified_excluded_count: null },
+      { unified_original_count: 2 }, { status: "EMPTY" }, { pricing_outcome: "NO_SIGNALS" as const },
+      { pricing_outcome: "PARTIALLY_PRICED" as const }, { pricing_outcome: "UNKNOWN" as const },
+    ]) expect(pricingSummary({ ...baseline, ...patch }, fresh)).toEqual(unavailable);
+  });
+});
