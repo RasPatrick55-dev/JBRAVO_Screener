@@ -1,0 +1,117 @@
+"""Independent static-linkage receipt shape, not an actual loader or ABI proof."""
+import resolution_receipt as rr
+ACTUAL_NATIVE_STATIC_RECEIPT=None
+SCOPE_SHA="8b00245fb6fef45e61733e993a71dd7cb6cb0d547dec6fcc2c3b53bb9e3ca45e"
+MAX_OUT=262144
+NODE="NODE_EXECUTABLE"
+def need(x,k):rr.need(x,k)
+def scope(raw):
+    need(type(raw)is bytes and len(raw)==2192 and rr.sha(raw)==SCOPE_SHA,"NATIVE_STATIC_SCOPE")
+    q=rr.parse(raw,32768,5000)
+    need(q["schema"]=="EXACT_NATIVE_STATIC_LINKAGE_SCOPE_R001" and q["authority"] is False and q["actual_abi"] is False and q["no_native_loading"] is True and len(q["native"])==2 and len(q["provider_paths"])==12,"NATIVE_STATIC_SCOPE")
+    return q
+def version(v):
+    return type(v)is str and rr.re.fullmatch(r"[A-Za-z0-9_+.:-]{1,127}",v) is not None
+def symbol(v):
+    return type(v)is str and 0<len(v)<=1024 and all(0x21<=ord(c)<=0x7e for c in v)
+def integer(v,a,b):return rr.integer(v,a,b)
+def pairs(v,allowed):
+    need(type(v)is list and len(v)<=32768,"NATIVE_STATIC_VERSION")
+    seen=set()
+    for x in v:
+        need(type(x)is list and len(x)==2 and type(x[0])is str and x[0] in allowed and version(x[1]),"NATIVE_STATIC_VERSION")
+        need(tuple(x) not in seen,"NATIVE_STATIC_VERSION");seen.add(tuple(x))
+    return seen
+def same_types(a,b):return a==0 or a==b or (a==2 and b==10)
+def project(raw,native_scope_raw,scope_raw,custody_raw,custody_sha,tree,run,claim):
+    n=scope(native_scope_raw);s=rr.scope(scope_raw);ordered,files,packages=rr.custody(custody_raw,custody_sha,s,tree,run,claim)
+    need(type(raw)is bytes and 2<=len(raw)<=MAX_OUT+1 and raw.endswith(b"\n") and raw.count(b"\n")==1,"NATIVE_STATIC_WIRE")
+    o=rr.parse(raw[:-1],MAX_OUT,200000)
+    rr.shape(o,("schema","scope_sha256","native_static_scope_sha256","custody_sha256","tree_receipt_sha256","test_scope_sha256","run_sha256","claim_sha256","node_version","node_napi","node_modules_abi","mount_proof","native","provider_rows","provider_version_matches","requirements","version_matches","strong_unmatched","weak_unmatched","napi_register_export","static_candidate_matches","unknown_mapped_so_count","image_bytes_read","ld_cache_sha256","ld_cache_bytes","node_maps_sha256","actual_loader_selection","actual_abi","package_execution","authority"),"NATIVE_STATIC_SCHEMA")
+    need(o["schema"]=="NODE_NATIVE_STATIC_LINKAGE_OBSERVATION_R001" and o["scope_sha256"]==rr.SCOPE_SHA and o["native_static_scope_sha256"]==SCOPE_SHA and o["custody_sha256"]==custody_sha and o["tree_receipt_sha256"]==tree and o["test_scope_sha256"]==s["test_scope_sha256"] and o["run_sha256"]==run and o["claim_sha256"]==claim and o["node_version"]=="26.15.1" and all(o[k] is False for k in ("actual_loader_selection","actual_abi","package_execution","authority")),"NATIVE_STATIC_BIND")
+    need(all(type(o[k])is str and rr.re.fullmatch("[1-9][0-9]{0,5}",o[k]) for k in ("node_napi","node_modules_abi")),"NATIVE_STATIC_NAPI")
+    m=o["mount_proof"];rr.shape(m,("sha256","source_mount","package_mount","review_mount","all_readonly_noexec"),"NATIVE_STATIC_MOUNT")
+    ids=[m[k] for k in ("source_mount","package_mount","review_mount")]
+    need(rr.h(m["sha256"]) and m["all_readonly_noexec"] is True and all(type(x)is str and rr.re.fullmatch("[1-9][0-9]{0,19}",x) for x in ids) and len(set(ids))==3,"NATIVE_STATIC_MOUNT")
+    allowed=set(n["provider_paths"]);need(type(o["native"])is list and len(o["native"])==2,"NATIVE_STATIC_FILES")
+    for i,(x,f) in enumerate(zip(o["native"],n["native"])):
+        rr.shape(x,("path","sha256","bytes","type","entry_positive","needed","version_needs","stack_noexec","redirect_absent","dynamic"),"NATIVE_STATIC_FILE")
+        need(x["path"]==f["path"] and x["sha256"]==f["sha256"] and integer(x["bytes"],f["bytes"],f["bytes"]) and integer(x["type"],f["type"],f["type"]) and x["needed"]==f["needed"] and pairs(x["version_needs"],allowed)==pairs(f["version_needs"],allowed) and x["entry_positive"] is True and x["stack_noexec"] is True and x["redirect_absent"] is True and x["dynamic"] is bool(i),"NATIVE_STATIC_FILE_BIND")
+        need(f["path"] in files,"NATIVE_STATIC_CUSTODY");row=ordered[files[f["path"]]]
+        need(row["sha256"]==f["sha256"] and row["size"]==f["bytes"] and row["mode"]==f["mode"],"NATIVE_STATIC_CUSTODY")
+    by={};p=o["provider_rows"]
+    need(type(p)is list and 1<len(p)<=len(allowed)+1,"NATIVE_STATIC_PROVIDER_COUNT")
+    for j,x in enumerate(p):
+        rr.shape(x,("name","sha256","bytes","type","soname","needed","version_defs","version_needs","symbol_count","mapped_in_node"),"NATIVE_STATIC_PROVIDER")
+        name=x["name"];need(type(name)is str and name not in by and ((j==0 and name==NODE) or (j>0 and name in allowed)) and rr.h(x["sha256"]) and integer(x["bytes"],1,n["image_file_cap"] if j==0 else 64*1024*1024) and integer(x["type"],2,3) and (x["soname"]==name if j else x["soname"] is None) and integer(x["symbol_count"],1,250000) and type(x["mapped_in_node"])is bool,"NATIVE_STATIC_PROVIDER")
+        need(type(x["needed"])is list and all(type(v)is str and v in allowed for v in x["needed"]) and len(x["needed"])==len(set(x["needed"]))<=64 and type(x["version_defs"])is list and all(version(v) for v in x["version_defs"]) and len(x["version_defs"])==len(set(x["version_defs"]))<=1024,"NATIVE_STATIC_PROVIDER")
+        pairs(x["version_needs"],allowed);by[name]=x
+    closure=set();todo=[*by[NODE]["needed"],*n["native"][1]["needed"]]
+    while todo:
+        x=todo.pop(0)
+        if x in closure:continue
+        need(x in by and x in allowed,"NATIVE_STATIC_CLOSURE");closure.add(x);todo+=by[x]["needed"]
+    need(closure==set(by)-{NODE} and by[NODE]["mapped_in_node"] is True and by["ld-linux-x86-64.so.2"]["mapped_in_node"] is True and all(by[x]["mapped_in_node"] is True for x in by[NODE]["needed"]),"NATIVE_STATIC_CLOSURE")
+    prov_versions=all(lib in by and ver in by[lib]["version_defs"] for x in p for lib,ver in x["version_needs"])
+    need(o["provider_version_matches"] is prov_versions,"NATIVE_STATIC_PROVIDER_VERSION")
+    v=o["version_matches"];need(type(v)is list and len(v)==len(n["native"][1]["version_needs"]),"NATIVE_STATIC_VERSION")
+    matches=set()
+    for x in v:
+        rr.shape(x,("library","version","defined"),"NATIVE_STATIC_VERSION");lib=x["library"];ver=x["version"]
+        need(type(lib)is str and lib in allowed and version(ver) and (lib,ver) not in matches and x["defined"] is (lib in by and ver in by[lib]["version_defs"]),"NATIVE_STATIC_VERSION")
+        matches.add((lib,ver))
+    need(matches==pairs(n["native"][1]["version_needs"],allowed),"NATIVE_STATIC_VERSION")
+    req=o["requirements"];need(type(req)is list and 1<=len(req)<=2048,"NATIVE_STATIC_SYMBOL_COUNT")
+    strong=weak=0;unmatched=[];matched_count=0
+    for i,x in enumerate(req):
+        rr.shape(x,("name","version","version_provider","bind","type","matches"),"NATIVE_STATIC_SYMBOL")
+        need(symbol(x["name"]) and integer(x["bind"],1,10) and x["bind"] in (1,2,10) and integer(x["type"],0,10) and x["type"] in (0,1,2,3,4,5,6,10),"NATIVE_STATIC_SYMBOL")
+        if x["version"] is None:need(x["version_provider"] is None,"NATIVE_STATIC_SYMBOL_VERSION")
+        else:need(version(x["version"]) and (x["version_provider"],x["version"]) in matches,"NATIVE_STATIC_SYMBOL_VERSION")
+        need(type(x["matches"])is list and len(x["matches"])<=64,"NATIVE_STATIC_SYMBOL_MATCH")
+        seen=set()
+        for y in x["matches"]:
+            rr.shape(y,("provider","version","type","bind","hidden"),"NATIVE_STATIC_SYMBOL_MATCH")
+            provider=y["provider"];need(type(provider)is str and provider in by and integer(y["bind"],1,10) and y["bind"] in (1,2,10) and integer(y["type"],0,10) and y["type"] in (0,1,2,3,4,5,6,10) and same_types(x["type"],y["type"]) and type(y["hidden"])is bool,"NATIVE_STATIC_SYMBOL_MATCH")
+            if y["version"] is not None:need(version(y["version"]) and y["version"] in by[provider]["version_defs"],"NATIVE_STATIC_SYMBOL_MATCH")
+            need((y["version"]==x["version"]) if x["version"] is not None else (y["version"] is None or not y["hidden"]),"NATIVE_STATIC_SYMBOL_MATCH")
+            key=tuple(y[k] for k in ("provider","version","type","bind","hidden"));need(key not in seen,"NATIVE_STATIC_SYMBOL_MATCH");seen.add(key)
+        if x["matches"]:matched_count+=1
+        else:
+            if x["bind"]==2:weak+=1
+            else:strong+=1
+            unmatched.append({"ordinal":i,"symbol_sha256":rr.sha(x["name"].encode("ascii")),"version_sha256":None if x["version"] is None else rr.sha(x["version"].encode("ascii")),"weak":x["bind"]==2,"api_prefix":x["name"].startswith(("napi_","node_api_"))})
+    need(integer(o["strong_unmatched"],strong,strong) and integer(o["weak_unmatched"],weak,weak) and type(o["napi_register_export"])is bool and integer(o["unknown_mapped_so_count"],0,32768),"NATIVE_STATIC_SYMBOL_COUNTS")
+    complete=all(x["defined"] for x in v) and strong==0 and o["napi_register_export"] and prov_versions and o["unknown_mapped_so_count"]==0
+    need(o["static_candidate_matches"] is complete and rr.h(o["ld_cache_sha256"]) and integer(o["ld_cache_bytes"],1,8*1024*1024) and rr.h(o["node_maps_sha256"]) and integer(o["image_bytes_read"],sum(x["bytes"] for x in p)+o["ld_cache_bytes"],sum(x["bytes"] for x in p)+o["ld_cache_bytes"]) and o["image_bytes_read"]<=n["image_total_cap"],"NATIVE_STATIC_RESULT")
+    # Names here only fixed library allowlist. All symbol names remain private
+    # raw observations; independent parser checks reported match relation,
+    # not a second raw ELF parser or actual ld.so binding/relocation proof.
+    pub=[{"name":x["name"],"sha256":x["sha256"],"bytes":x["bytes"],"type":x["type"],"needed":x["needed"],"version_def_count":len(x["version_defs"]),"version_need_count":len(x["version_needs"]),"symbol_count":x["symbol_count"],"mapped_in_node":x["mapped_in_node"],"version_defs_sha256":rr.sha(rr.canon(x["version_defs"]))} for x in p]
+    need(len(unmatched)<=256,"NATIVE_STATIC_PUBLIC_UNMATCHED_CAP")
+    return {"schema":"NATIVE_STATIC_LINKAGE_PROJECTION_R001","status":"NATIVE_STATIC_LINKAGE_OBSERVED_REVIEW_HOLD","scope_sha256":rr.SCOPE_SHA,"native_static_scope_sha256":SCOPE_SHA,"custody_sha256":custody_sha,"tree_receipt_sha256":tree,"test_scope_sha256":s["test_scope_sha256"],"receipt_sha256":rr.sha(raw),"mount_proof_sha256":rr.sha(rr.canon(m)),"readonly_noexec_mount_roles":3,"node_napi":o["node_napi"],"node_modules_abi":o["node_modules_abi"],"providers":pub,"addon_version_matches":v,"provider_version_matches":prov_versions,"addon_required_symbols":len(req),"addon_matched_symbols":matched_count,"strong_unmatched":strong,"weak_unmatched":weak,"unmatched":unmatched,"requirements_sha256":rr.sha(rr.canon(req)),"napi_register_export":o["napi_register_export"],"static_candidate_matches":complete,"unknown_mapped_so_count":o["unknown_mapped_so_count"],"image_bytes_read":o["image_bytes_read"],"ld_cache_sha256":o["ld_cache_sha256"],"ld_cache_bytes":o["ld_cache_bytes"],"node_maps_sha256":o["node_maps_sha256"],"actual_loader_selection":False,"actual_abi":False,"package_execution":False,"authority":False}
+def hold_projection(raw,ec):
+    need(integer(ec,2,2) and type(raw)is bytes and 2<=len(raw)<=512 and raw.endswith(b"\n") and raw.count(b"\n")==1,"NATIVE_STATIC_HOLD")
+    o=rr.parse(raw[:-1],512,100)
+    if o=={"status":"HOLD_RESOLUTION_UNBOUND","authority":False} and o["authority"] is False:return o
+    rr.shape(o,("status","stage","ordinal","authority"),"NATIVE_STATIC_HOLD")
+    need(o["status"]=="HOLD_RESOLUTION_NO_RETRY" and o["authority"] is False,"NATIVE_STATIC_HOLD")
+    if o["stage"] in ("CONTEXT","SCOPE_CUSTODY","SOURCE_FILES","IMAGE_CONTEXT","NODE_ELF","IMAGE_MAPS","SYMBOL_MATCH","OUTPUT"):need(o["ordinal"] is None,"NATIVE_STATIC_HOLD")
+    elif o["stage"] in ("NATIVE_FILE","NATIVE_ELF"):need(integer(o["ordinal"],0,1),"NATIVE_STATIC_HOLD")
+    elif o["stage"]=="IMAGE_PROVIDER":need(integer(o["ordinal"],-1,11),"NATIVE_STATIC_HOLD")
+    else:raise rr.Hold("NATIVE_STATIC_HOLD")
+    return o
+def actual_dispatch(*a,**k):raise rr.Hold("ACTUAL_NATIVE_STATIC_RECEIPT_UNBOUND")
+
+PRIOR_TERMINAL="4fcdb600c3d0be61ab5524fd22673ec12bb279be8862770662dac4347af2cf32"
+def project_exec(raw,g):
+    need(type(raw)is bytes and 0<len(raw)<=4096 and raw.endswith(b"\n") and raw.count(b"\n")==1,"NATIVE_STATIC_WIRE")
+    v=rr.parse(raw[:-1],4096,100)
+    expected=dict(schema="NATIVE_ONLY_PROFILE_OBSERVED_R001",run_sha256=g["run_sha256"],claim_sha256=g["claim_sha256"],static_sha256=PRIOR_TERMINAL,copy_sha256=g["copy_sha256"],tree_receipt_sha256=g["tree_receipt_sha256"],esbuild_version="0.28.2",rollup_initialization_returned=True,node_napi="10",node_modules_abi="147",actual_qa=False,actual_production_abi=False,authority=False)
+    need(v==expected and all(v[k] is expected[k] for k in ("rollup_initialization_returned","actual_qa","actual_production_abi","authority")),"NATIVE_STATIC_BIND")
+    return {**v,"receipt_sha256":rr.sha(raw),"native_static_scope_sha256":SCOPE_SHA}
+def hold_exec(raw,ec):
+    need(integer(ec,2,2) and type(raw)is bytes and 0<len(raw)<=512 and raw.endswith(b"\n") and raw.count(b"\n")==1,"NATIVE_STATIC_HOLD")
+    v=rr.parse(raw[:-1],512,100);rr.shape(v,("status","phase","authority"),"NATIVE_STATIC_HOLD")
+    need(v["status"]=="NATIVE_ONLY_HOLD_NO_RETRY" and v["phase"] in ("ENTRY","IMAGE_RECHECK","MOUNTS","LEAF_PRECHECK","ESBUILD_VERSION","ROLLUP_PRECHECK","ROLLUP_INITIALIZATION","READBACK") and v["authority"] is False,"NATIVE_STATIC_HOLD")
+    return v
