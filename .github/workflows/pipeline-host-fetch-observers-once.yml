@@ -1,0 +1,56 @@
+# INACTIVE TEMPLATE ONLY. Future reviewed literal finalization; no active path.
+name: Fixed selected noexec materialization and two readbacks (disabled)
+on:
+  push:
+    branches: [codex/pipeline-host-fetch-observers-r034-once-20270101]
+    paths:
+      - .github/workflows/pipeline-host-fetch-observers-once.yml
+      - ci/pipeline-host-fetch-observers/**
+permissions: {}
+concurrency:
+  group: pipeline-host-fetch-observers-r034-once-20270101
+  cancel-in-progress: false
+jobs:
+  inspection:
+    if: ${{ true && github.repository == 'RasPatrick55-dev/JBRAVO_Screener' && github.event_name == 'push' && github.ref == 'refs/heads/codex/pipeline-host-fetch-observers-r034-once-20270101' && github.event.created == true && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fixed noexec materialization and independent readbacks
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REPOSITORY" = RasPatrick55-dev/JBRAVO_Screener
+          test "$GITHUB_REF" = refs/heads/codex/pipeline-host-fetch-observers-r034-once-20270101
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gate_sha=8bd1e40ade06419aa65fe553510ce347827f5dac5e12945f3044217e1188d016
+          bootstrap_sha=c47ab2ec82a0c0b2ab3727bebc0743560e169638c5b9e5e6c949585c63c22956
+          approval_unix=1798896828
+          approval_expires_unix=1798899528
+          approved_parent=45fd973f0caa7da91fefa1b9720a4664a8f2b46a
+          [[ "$gate_sha" =~ ^[0-9a-f]{64}$ ]] && [[ "$bootstrap_sha" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$approval_unix" =~ ^[0-9]{10}$ ]] && [[ "$approval_expires_unix" =~ ^[0-9]{10}$ ]]
+          test "$((approval_expires_unix-approval_unix))" -eq 2700
+          now="$(date -u +%s)"
+          test "$now" -ge "$approval_unix"
+          test "$((approval_expires_unix-now))" -ge 2055
+          test "$ImageOS" = ubuntu24
+          test "$ImageVersion" = 20261129.29.1
+          root="$(mktemp -d /tmp/jbravo-hostfetch-public-XXXXXXXX)"
+          mkdir -m 700 "$root/home"
+          g() { env -i PATH=/usr/bin:/bin HOME="$root/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 /usr/bin/git "$@"; }
+          g -C "$root" init -q
+          /usr/bin/timeout --signal=TERM --kill-after=5s 45s env -i PATH=/usr/bin:/bin HOME="$root/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 /usr/bin/git -C "$root" -c credential.helper= fetch --no-tags --no-recurse-submodules --depth=2 https://github.com/RasPatrick55-dev/JBRAVO_Screener.git "$GITHUB_SHA" >/dev/null 2>&1
+          test "$(g -C "$root" rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          test "$(g -C "$root" rev-parse FETCH_HEAD^)" = "$approved_parent"
+          test "$(g -C "$root" rev-list --parents -n1 FETCH_HEAD | wc -w)" = 2
+          # Bootstrap independently checks exact complete added paths/tree and
+          # all raw Git blobs. No checkout or project file execution.
+          g -C "$root" show FETCH_HEAD:ci/pipeline-host-fetch-observers/bootstrap.py > "$root/bootstrap.py"
+          printf '%s  %s\n' "$bootstrap_sha" "$root/bootstrap.py" | /usr/bin/sha256sum -c - >/dev/null
+          now="$(date -u +%s)"
+          test "$now" -ge "$approval_unix"
+          test "$((approval_expires_unix-now))" -ge 2010
+          env -i PATH=/usr/bin:/bin HOME="$root/home" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_SHA="$GITHUB_SHA" GITHUB_EVENT_PATH="$GITHUB_EVENT_PATH" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_OS="$RUNNER_OS" ImageOS="$ImageOS" ImageVersion="$ImageVersion" /usr/bin/timeout --signal=TERM --kill-after=10s 1980s /usr/bin/python3.12 -I -B -S "$root/bootstrap.py" "$root" "$gate_sha"
